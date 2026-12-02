@@ -683,9 +683,12 @@ export function submitAnswer(
   player.status = player.lives === 0 ? "eliminated" : "submitted";
   resetRoomIdleTimeout(room);
 
-  // Check if all active players have submitted
+  // Check if all active players have submitted (or no human players remain alive)
   const activePlayers = Object.values(room.players).filter((p) => p.lives > 0);
-  const allSubmitted = activePlayers.every((p) => p.status === "submitted");
+  const aliveHumans = activePlayers.filter((p) => !p.isBot);
+  const allSubmitted =
+    aliveHumans.length === 0 ||
+    activePlayers.every((p) => p.status === "submitted");
 
   if (allSubmitted) {
     if (room.roundTimeout) clearTimeout(room.roundTimeout);
@@ -838,10 +841,12 @@ export function endRound(room: ServerRoom) {
   broadcastRoom(room);
 
   room.feedbackTimeout = setTimeout(() => {
-    const aliveCount = Object.values(room.players).filter((p) => p.lives > 0).length;
+    const aliveHumanCount = Object.values(room.players).filter(
+      (p) => !p.isBot && p.lives > 0,
+    ).length;
     const nextIndex = room.currentQuestionIndex + 1;
 
-    if (aliveCount === 0 || nextIndex >= room.pack.questions.length) {
+    if (aliveHumanCount === 0 || nextIndex >= room.pack.questions.length) {
       endMatch(room);
     } else {
       startRound(room, nextIndex);

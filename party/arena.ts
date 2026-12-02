@@ -1004,7 +1004,10 @@ export default class ArenaServer implements PartyServer {
     player.status = player.lives === 0 ? "eliminated" : "submitted";
 
     const activePlayers = Object.values(this.state.players).filter((p) => p.lives > 0);
-    const allSubmitted = activePlayers.every((p) => p.status === "submitted");
+    const aliveHumans = activePlayers.filter((p) => !p.isBot);
+    const allSubmitted =
+      aliveHumans.length === 0 ||
+      activePlayers.every((p) => p.status === "submitted");
 
     if (allSubmitted) {
       if (this.roundTimeout) clearTimeout(this.roundTimeout);
@@ -1047,10 +1050,12 @@ export default class ArenaServer implements PartyServer {
 
     this.feedbackTimeout = setTimeout(() => {
       if (!this.state) return;
-      const aliveCount = Object.values(this.state.players).filter((p) => p.lives > 0).length;
+      const aliveHumanCount = Object.values(this.state.players).filter(
+        (p) => !p.isBot && p.lives > 0,
+      ).length;
       const nextIndex = this.state.currentQuestionIndex + 1;
 
-      if (aliveCount === 0 || nextIndex >= this.state.pack.questions.length) {
+      if (aliveHumanCount === 0 || nextIndex >= this.state.pack.questions.length) {
         this.endMatch();
       } else {
         this.startRound(nextIndex);
@@ -1083,6 +1088,8 @@ export default class ArenaServer implements PartyServer {
     };
 
     this.broadcastRoom();
+    void this.persist();
+    void this.notifyDirectory();
   }
 
   private rematch(hostId: string): boolean {

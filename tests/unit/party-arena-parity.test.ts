@@ -1512,5 +1512,56 @@ describe("PartyKit ArenaServer Parity & Lifecycle Tests", () => {
       expect(mock.storageData.size).toBe(0);
       expect(hostConn.isClosed).toBe(true);
     });
+
+    it("stops match to podium when all human players are eliminated even with an alive bot", async () => {
+      const mock = createMockPartyRoom("HUMANS-ELIM-BOT");
+      const server = new ArenaServer(mock.room);
+      const hostConn = createMockConnection("host_h");
+      const guestConn = createMockConnection("guest_h");
+
+      await server.onMessage(
+        JSON.stringify({
+          type: "INIT_ROOM",
+          payload: { hostNickname: "HumanHost", hostTier: "contender" },
+        }),
+        hostConn as unknown as PartyConnection,
+      );
+      await server.onMessage(
+        JSON.stringify({
+          type: "JOIN_ROOM",
+          payload: { nickname: "HumanGuest" },
+        }),
+        guestConn as unknown as PartyConnection,
+      );
+
+      const hostId = (JSON.parse(hostConn.sentMessages[0]) as any).hostPlayer.id;
+      const guestId = (JSON.parse(guestConn.sentMessages[0]) as any).player.id;
+
+      const botAdded = (server as any).handleAction(hostId, { type: "ADD_BOT" });
+      expect(botAdded).toBe(true);
+
+      const state = (server as any).state as PartyRoomData;
+      const botPlayer = Object.values(state.players).find((p) => p.isBot);
+      expect(botPlayer).toBeDefined();
+      state.players[hostId].lives = 1;
+      state.players[guestId].lives = 1;
+
+      (server as any).startRound(0);
+      const wrongIdx = (mockMicroeconomics.questions[0].correctIndex + 1) % 4;
+      (server as any).submitAnswer(hostId, wrongIdx);
+      (server as any).submitAnswer(guestId, wrongIdx);
+
+      // Should end round immediately into feedback even though bot hasn't answered
+      expect(state.status).toBe("feedback");
+      expect(state.players[botPlayer!.id].lives).toBe(3);
+
+      vi.advanceTimersByTime(4_100);
+      expect(state.status).toBe("podium");
+      expect(state.currentQuestionIndex).toBe(0);
+      expect(state.podium).not.toBeNull();
+      expect((server as any).botTimeouts.length).toBe(0);
+      expect(mock.storageData.get("room_data").status).toBe("podium");
+      expect(mock.lobbyFetchSpy).toHaveBeenCalled();
+    });
   });
 });

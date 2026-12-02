@@ -660,4 +660,41 @@ describe("Study Arena - Room Manager & Multiplayer Logic", () => {
       }),
     ).toThrow(/capacity/i);
   });
+
+  it("ends match in podium once all human players are eliminated even if a bot is still alive", () => {
+    for (const r of getAllRooms()) {
+      deleteRoom(r.code);
+    }
+
+    const { room, hostPlayer } = createRoom({
+      hostNickname: "Host",
+      pack: mockMicroeconomics,
+    });
+    const guest = joinRoom(room.code, { nickname: "Guest" });
+    expect(guest).not.toBeNull();
+    if (!guest) return;
+
+    const bot = addBotToRoom(room.code);
+    expect(bot).not.toBeNull();
+    if (!bot) return;
+
+    room.players[hostPlayer.id].lives = 1;
+    room.players[guest.id].lives = 1;
+    startRound(room, 0);
+
+    const wrongIdx = (mockMicroeconomics.questions[0].correctIndex + 1) % 4;
+    submitAnswer(room.code, hostPlayer.id, wrongIdx);
+    submitAnswer(room.code, guest.id, wrongIdx);
+
+    // Ends round immediately without waiting for surviving bot
+    expect(room.status).toBe("feedback");
+    expect(room.players[hostPlayer.id].lives).toBe(0);
+    expect(room.players[guest.id].lives).toBe(0);
+    expect(room.players[bot.id].lives).toBe(3);
+
+    vi.advanceTimersByTime(4_100);
+    expect(room.status).toBe("podium");
+    expect(room.currentQuestionIndex).toBe(0);
+    expect(room.podium).not.toBeNull();
+  });
 });
