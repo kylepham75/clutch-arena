@@ -260,7 +260,7 @@ export function useArenaRoom(
               host: partyHost,
               party: "arena",
               room: roomCode.toUpperCase(),
-              path: "/action",
+              path: "action",
             },
             {
               method: "POST",

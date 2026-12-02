@@ -79,7 +79,7 @@ export async function POST(
             host: partyHost,
             party: "arena",
             room: code.toUpperCase(),
-            path: "/join",
+            path: "join",
           },
           {
             method: "POST",

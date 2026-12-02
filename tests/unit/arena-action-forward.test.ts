@@ -67,7 +67,7 @@ describe("Arena Action Forwarding to PartyKit", () => {
         host: "partykit.clutcharena.dev",
         party: "arena",
         room: "PARTY1",
-        path: "/action",
+        path: "action",
       },
       {
         method: "POST",
@@ -206,6 +206,80 @@ describe("Arena Action Forwarding to PartyKit", () => {
     const body = await res.json();
     expect(body.ok).toBe(false);
     expect(body.error).toBeDefined();
+  });
+
+  it("forwards POST /api/arena/rooms to PartySocket.fetch with path 'init' (no leading slash)", async () => {
+    vi.mocked(getPartyHost).mockReturnValue("partykit.clutcharena.dev");
+    const prevSecret = process.env.PARTYKIT_INTERNAL_SECRET;
+    process.env.PARTYKIT_INTERNAL_SECRET = "test-internal-secret";
+
+    try {
+      vi.mocked(PartySocket.fetch).mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            code: "ROOM99",
+            hostPlayer: { id: "player_host", nickname: "Host" },
+            playerToken: "tok_host",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+      const req = new Request("http://localhost:3000/api/arena/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hostNickname: "Host",
+          hostAvatar: "⚡",
+          mode: "exact",
+        }),
+      });
+
+      const res = await createRoomHandler(req);
+      expect(res.status).toBe(201);
+      expect(PartySocket.fetch).toHaveBeenCalledTimes(1);
+      const [info] = vi.mocked(PartySocket.fetch).mock.calls[0];
+      expect(info.path).toBe("init");
+      expect(info.path?.startsWith("/")).toBe(false);
+    } finally {
+      if (prevSecret === undefined) {
+        delete process.env.PARTYKIT_INTERNAL_SECRET;
+      } else {
+        process.env.PARTYKIT_INTERNAL_SECRET = prevSecret;
+      }
+    }
+  });
+
+  it("forwards POST /api/arena/rooms/[code]/join to PartySocket.fetch with path 'join' (no leading slash)", async () => {
+    vi.mocked(getPartyHost).mockReturnValue("partykit.clutcharena.dev");
+
+    vi.mocked(PartySocket.fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          player: { id: "player_joiner", nickname: "Joiner" },
+          playerToken: "tok_joiner",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const req = new Request("http://localhost:3000/api/arena/rooms/abc123/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname: "Joiner", avatar: "🎯" }),
+    });
+
+    const res = await joinRoomHandler(req, {
+      params: Promise.resolve({ code: "abc123" }),
+    });
+    expect(res.status).toBe(200);
+    expect(PartySocket.fetch).toHaveBeenCalledTimes(1);
+    const [info] = vi.mocked(PartySocket.fetch).mock.calls[0];
+    expect(info.room).toBe("ABC123");
+    expect(info.path).toBe("join");
+    expect(info.path?.startsWith("/")).toBe(false);
   });
 
   it("POST /api/arena/rooms returns sanitized ArenaRoomState without pack or correctIndex and includes playerToken", async () => {

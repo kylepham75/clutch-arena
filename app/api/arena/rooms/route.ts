@@ -124,7 +124,7 @@ export async function POST(req: Request) {
             host: partyHost,
             party: "arena",
             room: code,
-            path: "/init",
+            path: "init",
           },
           {
             method: "POST",
@@ -144,6 +144,10 @@ export async function POST(req: Request) {
           const partyData = await partyRes.json();
           return NextResponse.json(partyData, { status: 201 });
         }
+        console.error(
+          "[Arena Rooms] PartyKit init returned non-OK status:",
+          partyRes.status,
+        );
       } catch (partyErr) {
         console.error("PartyKit room initialization fallback to local:", partyErr);
       }
