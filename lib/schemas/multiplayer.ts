@@ -16,6 +16,17 @@ export const AVATAR_OPTIONS = [
 
 export type AvatarEmoji = (typeof AVATAR_OPTIONS)[number];
 
+export const ARENA_LIVES_OPTIONS = [3, 5, 10, null] as const;
+
+export const arenaStartingLivesSchema = z.union([
+  z.literal(3),
+  z.literal(5),
+  z.literal(10),
+  z.null(),
+]);
+
+export type ArenaStartingLives = z.infer<typeof arenaStartingLivesSchema>;
+
 export const playerSchema = z.object({
   id: z.string().min(1),
   nickname: z.string().trim().min(1).max(24),
@@ -23,7 +34,7 @@ export const playerSchema = z.object({
   score: z.number().int().min(0),
   streak: z.number().int().min(0),
   bestStreak: z.number().int().min(0),
-  lives: z.number().int().min(0).max(3),
+  lives: z.number().int().min(0).max(99),
   isReady: z.boolean(),
   isHost: z.boolean(),
   isBot: z.boolean(),
@@ -104,6 +115,7 @@ export type ArenaRoomState = {
   createdAt: string;
   maxPlayers?: number;
   mode: "exact" | "variants";
+  startingLives?: ArenaStartingLives;
   packId: string;
   hostTier?: "contender" | "cram_pass" | "pro_monthly" | "pro" | "tutor";
   classAnalytics?: ArenaClassAnalytics | null;
@@ -123,6 +135,7 @@ export const createRoomSchema = z
     avatar: z.string().optional(),
     title: z.string().trim().max(100).optional(),
     mode: z.enum(["exact", "variants"]).default("exact"),
+    startingLives: arenaStartingLivesSchema.optional(),
     pack: studyPackSchema.optional(),
     maxPlayers: z.number().int().min(2).max(100).optional(),
     hostTier: z.enum(["contender", "cram_pass", "pro_monthly", "pro", "tutor"]).optional(),
@@ -135,6 +148,7 @@ export const createRoomSchema = z
     hostAvatar: data.avatar || data.hostAvatar || "⚡",
     title: data.title,
     mode: data.mode,
+    startingLives: data.startingLives === undefined ? (3 as ArenaStartingLives) : data.startingLives,
     pack: data.pack,
     maxPlayers: data.maxPlayers,
     hostTier: data.hostTier,
@@ -170,6 +184,10 @@ export const roomActionSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("NEXT_QUESTION") }),
   z.object({ type: z.literal("REMATCH") }),
+  z.object({
+    type: z.literal("SET_LIVES_MODE"),
+    startingLives: arenaStartingLivesSchema,
+  }),
 ]);
 
 export type RoomAction = z.infer<typeof roomActionSchema>;

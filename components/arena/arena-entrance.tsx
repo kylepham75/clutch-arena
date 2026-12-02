@@ -16,7 +16,12 @@ import {
   Clock3,
   ArrowUpRight,
 } from "lucide-react";
-import { AVATAR_OPTIONS, type ArenaRoomState } from "@/lib/schemas/multiplayer";
+import {
+  ARENA_LIVES_OPTIONS,
+  AVATAR_OPTIONS,
+  type ArenaRoomState,
+  type ArenaStartingLives,
+} from "@/lib/schemas/multiplayer";
 import type { StudyPack } from "@/lib/schemas/question";
 import { readLibrary, LIBRARY_UPDATED_EVENT, type SavedStudyItem } from "@/lib/game/library";
 import { normalizeTopicKey } from "@/lib/game/concept-mastery";
@@ -37,6 +42,7 @@ export function ArenaEntrance({
     nickname: string;
     avatar: string;
     mode: "exact" | "variants";
+    startingLives?: ArenaStartingLives;
     title?: string;
     pack?: any;
     maxPlayers?: number;
@@ -56,6 +62,7 @@ export function ArenaEntrance({
   const [avatar, setAvatar] = useState("⚡");
   const [roomCode, setRoomCode] = useState("");
   const [mode, setMode] = useState<"exact" | "variants">("exact");
+  const [startingLives, setStartingLives] = useState<ArenaStartingLives>(3);
   const [libraryItems, setLibraryItems] = useState<SavedStudyItem[]>([]);
   const [selectedPackId, setSelectedPackId] = useState<string>(() => {
     if (presetPack) return "preset";
@@ -169,6 +176,7 @@ export function ArenaEntrance({
       nickname: nickname.trim(),
       avatar,
       mode,
+      startingLives,
       title: `${chosenPack.title} Arena`.slice(0, 100),
       pack: chosenPack,
       maxPlayers: limits.maxArenaPlayers,
@@ -397,6 +405,38 @@ export function ArenaEntrance({
                 </div>
               </div>
 
+              <div>
+                <label className="text-xs font-semibold text-stone-700 mb-2 block">
+                  {t.arena.livesModeLabel}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {ARENA_LIVES_OPTIONS.map((opt) => {
+                    const isSelected = startingLives === opt;
+                    return (
+                      <button
+                        key={String(opt)}
+                        type="button"
+                        data-testid={`arena-lives-option-${opt === null ? "unlimited" : opt}`}
+                        aria-pressed={isSelected}
+                        onClick={() => setStartingLives(opt)}
+                        className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                          isSelected
+                            ? "border-[#ea580c] bg-orange-50/60 text-[#ea580c] ring-1 ring-[#ea580c]"
+                            : "border-stone-200 bg-white text-stone-700 hover:border-stone-300 hover:bg-stone-50"
+                        }`}
+                      >
+                        <Heart size={13} className={isSelected ? "fill-[#ea580c] text-[#ea580c]" : "text-rose-500"} />
+                        <span>
+                          {opt === null
+                            ? `∞ ${t.arena.unlimitedLives}`
+                            : `${opt} ${t.arena.livesOptionSuffix}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <Button
                 className="arena-cta-btn"
                 onClick={handleCreate}
@@ -549,7 +589,11 @@ export function ArenaEntrance({
             <div className="arena-rules-grid grid grid-cols-3 gap-2">
               <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
                 <Heart size={14} className="text-rose-500" />
-                <strong className="text-xs font-semibold text-stone-800">{t.run.livesCount}</strong>
+                <strong className="text-xs font-semibold text-stone-800">
+                  {startingLives === null
+                    ? `∞ ${t.arena.unlimitedLives}`
+                    : `${startingLives} ${t.arena.livesOptionSuffix}`}
+                </strong>
               </div>
               <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
                 <Clock3 size={14} className="text-amber-500" />

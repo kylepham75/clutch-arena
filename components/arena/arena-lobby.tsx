@@ -13,8 +13,14 @@ import {
   Plus,
   Sparkles,
   Zap,
+  Heart,
 } from "lucide-react";
-import type { ArenaPlayer, ArenaRoomState } from "@/lib/schemas/multiplayer";
+import {
+  ARENA_LIVES_OPTIONS,
+  type ArenaPlayer,
+  type ArenaRoomState,
+  type ArenaStartingLives,
+} from "@/lib/schemas/multiplayer";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/context";
 
@@ -25,6 +31,7 @@ export function ArenaLobby({
   onToggleReady,
   onAddBot,
   onRemoveBot,
+  onSetLivesMode,
 }: {
   room: ArenaRoomState;
   currentPlayer: ArenaPlayer;
@@ -32,11 +39,14 @@ export function ArenaLobby({
   onToggleReady: () => void;
   onAddBot: (type?: "speed" | "steady" | "wildcard") => void;
   onRemoveBot: (botId: string) => void;
+  onSetLivesMode?: (startingLives: ArenaStartingLives) => void;
 }) {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
   const isHost = currentPlayer.isHost;
+  const currentStartingLives: ArenaStartingLives =
+    room.startingLives === undefined ? 3 : room.startingLives;
   const players = Object.values(room.players);
   const botCount = players.filter((p) => p.isBot).length;
 
@@ -92,6 +102,39 @@ export function ArenaLobby({
             <span className="question-count-badge">
               {room.totalQuestions} {t.arena.questionsUnit}
             </span>
+            <span className="question-count-badge inline-flex items-center gap-1" data-testid="arena-lobby-lives-badge">
+              <Heart size={12} className="text-rose-500 fill-rose-500" />
+              {currentStartingLives === null
+                ? `∞ ${t.arena.unlimitedLives}`
+                : `${currentStartingLives} ${t.arena.livesOptionSuffix}`}
+            </span>
+            {isHost && onSetLivesMode && (
+              <div
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-0.5"
+                role="group"
+                aria-label={t.arena.livesModeLabel}
+              >
+                {ARENA_LIVES_OPTIONS.map((opt) => {
+                  const active = currentStartingLives === opt;
+                  return (
+                    <button
+                      key={String(opt)}
+                      type="button"
+                      data-testid={`arena-lobby-lives-${opt === null ? "unlimited" : opt}`}
+                      aria-pressed={active}
+                      onClick={() => onSetLivesMode(opt)}
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? "bg-[#ea580c] text-white shadow-2xs"
+                          : "text-stone-600 hover:text-stone-900 hover:bg-white"
+                      }`}
+                    >
+                      {opt === null ? `∞ ${t.arena.unlimitedLives}` : opt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>

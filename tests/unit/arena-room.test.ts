@@ -14,6 +14,7 @@ import {
   endRound,
   endMatch,
   rematch,
+  setRoomLivesMode,
   getClientState,
   getAllRooms,
   getPlayerToken,
@@ -696,5 +697,55 @@ describe("Study Arena - Room Manager & Multiplayer Logic", () => {
     expect(room.status).toBe("podium");
     expect(room.currentQuestionIndex).toBe(0);
     expect(room.podium).not.toBeNull();
+  });
+
+  it("supports 5, 10, and unlimited lives modes and allows host to switch lives mode in lobby", () => {
+    for (const r of getAllRooms()) {
+      deleteRoom(r.code);
+    }
+
+    const { room, hostPlayer } = createRoom({
+      hostNickname: "LivesHost",
+      pack: mockMicroeconomics,
+      startingLives: 5,
+    });
+    expect(room.startingLives).toBe(5);
+    expect(hostPlayer.lives).toBe(5);
+
+    const guest = joinRoom(room.code, { nickname: "LivesGuest" });
+    expect(guest).not.toBeNull();
+    if (!guest) return;
+    expect(guest.lives).toBe(5);
+
+    // Non-host cannot switch lives mode
+    expect(setRoomLivesMode(room.code, guest.id, 10)).toBe(false);
+    expect(room.startingLives).toBe(5);
+
+    // Host switches to 10 lives, then Unlimited (null)
+    expect(setRoomLivesMode(room.code, hostPlayer.id, 10)).toBe(true);
+    expect(room.startingLives).toBe(10);
+    expect(room.players[hostPlayer.id].lives).toBe(10);
+    expect(room.players[guest.id].lives).toBe(10);
+
+    expect(setRoomLivesMode(room.code, hostPlayer.id, null)).toBe(true);
+    expect(room.startingLives).toBeNull();
+    expect(getClientState(room).startingLives).toBeNull();
+
+    // Start match in unlimited mode — wrong answers never eliminate players
+    startRound(room, 0);
+    expect(setRoomLivesMode(room.code, hostPlayer.id, 3)).toBe(false);
+
+    const wrongIdx = (mockMicroeconomics.questions[0].correctIndex + 1) % 4;
+    submitAnswer(room.code, hostPlayer.id, wrongIdx);
+    submitAnswer(room.code, guest.id, wrongIdx);
+
+    expect(room.players[hostPlayer.id].lives).toBe(1);
+    expect(room.players[hostPlayer.id].status).toBe("submitted");
+    expect(room.players[guest.id].lives).toBe(1);
+    expect(room.players[guest.id].status).toBe("submitted");
+
+    vi.advanceTimersByTime(4_100);
+    expect(room.status).toBe("answering");
+    expect(room.currentQuestionIndex).toBe(1);
   });
 });

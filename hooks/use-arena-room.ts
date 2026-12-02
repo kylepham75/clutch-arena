@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import type { ArenaPlayer, ArenaRoomState, RoomAction } from "@/lib/schemas/multiplayer";
+import type { ArenaPlayer, ArenaRoomState, ArenaStartingLives, RoomAction } from "@/lib/schemas/multiplayer";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getPartyHost } from "@/lib/multiplayer/party-config";
 import PartySocket from "partysocket";
@@ -330,6 +330,13 @@ export function useArenaRoom(
     return dispatchAction({ type: "REMATCH" });
   }, [dispatchAction]);
 
+  const setLivesMode = useCallback(
+    (startingLives: ArenaStartingLives) => {
+      return dispatchAction({ type: "SET_LIVES_MODE", startingLives });
+    },
+    [dispatchAction],
+  );
+
   return {
     room,
     loading,
@@ -342,5 +349,6 @@ export function useArenaRoom(
     addBot,
     removeBot,
     rematch,
+    setLivesMode,
   };
 }

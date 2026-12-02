@@ -17,6 +17,7 @@ import {
   roomActionSchema,
   type ArenaPlayer,
   type ArenaRoomState,
+  type ArenaStartingLives,
   type MultiplayerQuestion,
   type RevealedFeedback,
   type RoomAction,
@@ -61,6 +62,7 @@ export type PartyRoomData = {
   earlyEliminatedIds: Set<string>;
   status: RoomStatus;
   mode: "exact" | "variants";
+  startingLives: ArenaStartingLives;
   pack: StudyPack;
   currentQuestionIndex: number;
   totalQuestions: number;
@@ -159,6 +161,7 @@ export default class ArenaServer implements PartyServer {
       this.state = {
         ...stored,
         hostTier: stored.hostTier ?? "contender",
+        startingLives: stored.startingLives === undefined ? 3 : stored.startingLives,
         maxPlayers: stored.maxPlayers ?? getMaxArenaPlayersForTier("contender"),
         lastActiveAt: stored.lastActiveAt ?? Date.now(),
         roundHistory: stored.roundHistory ?? {},
@@ -777,11 +780,16 @@ export default class ArenaServer implements PartyServer {
     hostAvatar?: string;
     title?: string;
     mode?: "exact" | "variants";
+    startingLives?: ArenaStartingLives;
     pack?: StudyPack;
     maxPlayers?: number;
     hostTier?: UserTier;
   }): { hostPlayer: ArenaPlayer; playerToken: string } {
     this.clearTimers();
+
+    const startingLives: ArenaStartingLives =
+      params.startingLives === undefined ? 3 : params.startingLives;
+    const initialLives = startingLives ?? 1;
 
     const hostPlayer: ArenaPlayer = {
       id: `player_${crypto.randomUUID().slice(0, 8)}`,
@@ -790,7 +798,7 @@ export default class ArenaServer implements PartyServer {
       score: 0,
       streak: 0,
       bestStreak: 0,
-      lives: 3,
+      lives: initialLives,
       isReady: true,
       isHost: true,
       isBot: false,
@@ -827,6 +835,7 @@ export default class ArenaServer implements PartyServer {
       earlyEliminatedIds: new Set(),
       status: "lobby",
       mode,
+      startingLives,
       pack,
       currentQuestionIndex: -1,
       totalQuestions: pack.questions.length,
@@ -850,6 +859,7 @@ export default class ArenaServer implements PartyServer {
     if (!this.state || this.state.status !== "lobby") return null;
     if (Object.keys(this.state.players).length >= (this.state.maxPlayers || 8)) return null;
 
+    const initialLives = this.state.startingLives === null ? 1 : (this.state.startingLives ?? 3);
     const player: ArenaPlayer = {
       id: `player_${crypto.randomUUID().slice(0, 8)}`,
       nickname: params.nickname.trim(),
@@ -857,7 +867,7 @@ export default class ArenaServer implements PartyServer {
       score: 0,
       streak: 0,
       bestStreak: 0,
-      lives: 3,
+      lives: initialLives,
       isReady: false,
       isHost: false,
       isBot: false,
@@ -890,6 +900,8 @@ export default class ArenaServer implements PartyServer {
         return this.removeBot(playerId, action.botId);
       case "REMATCH":
         return this.rematch(playerId);
+      case "SET_LIVES_MODE":
+        return this.setLivesMode(playerId, action.startingLives);
       default:
         return false;
     }
@@ -991,7 +1003,9 @@ export default class ArenaServer implements PartyServer {
       player.score += earnedPoints;
     } else {
       player.streak = 0;
-      player.lives = Math.max(0, player.lives - 1);
+      if (this.state.startingLives !== null) {
+        player.lives = Math.max(0, player.lives - 1);
+      }
     }
 
     player.lastAnswer = {
@@ -1001,7 +1015,10 @@ export default class ArenaServer implements PartyServer {
       answeredAtMs,
     };
 
-    player.status = player.lives === 0 ? "eliminated" : "submitted";
+    player.status =
+      this.state.startingLives !== null && player.lives === 0
+        ? "eliminated"
+        : "submitted";
 
     const activePlayers = Object.values(this.state.players).filter((p) => p.lives > 0);
     const aliveHumans = activePlayers.filter((p) => !p.isBot);
@@ -1025,8 +1042,13 @@ export default class ArenaServer implements PartyServer {
     Object.values(this.state.players).forEach((p) => {
       if (p.lives > 0 && p.status === "answering") {
         p.streak = 0;
-        p.lives = Math.max(0, p.lives - 1);
-        p.status = p.lives === 0 ? "eliminated" : "submitted";
+        if (this.state!.startingLives !== null) {
+          p.lives = Math.max(0, p.lives - 1);
+        }
+        p.status =
+          this.state!.startingLives !== null && p.lives === 0
+            ? "eliminated"
+            : "submitted";
         p.lastAnswer = {
           selected: null,
           correct: false,
@@ -1105,14 +1127,30 @@ export default class ArenaServer implements PartyServer {
     this.state.roundHistory = {};
     this.state.earlyEliminatedIds.clear();
 
+    const resetLives =
+      this.state.startingLives === null ? 1 : (this.state.startingLives ?? 3);
     Object.values(this.state.players).forEach((p) => {
       p.score = 0;
       p.streak = 0;
       p.bestStreak = 0;
-      p.lives = 3;
+      p.lives = resetLives;
       p.status = "waiting";
       p.lastAnswer = null;
       p.isReady = p.isHost || p.isBot;
+    });
+
+    this.broadcastRoom();
+    return true;
+  }
+
+  private setLivesMode(hostId: string, startingLives: ArenaStartingLives): boolean {
+    if (!this.state || this.state.status !== "lobby") return false;
+    if (this.state.hostId !== hostId) return false;
+
+    this.state.startingLives = startingLives;
+    const resetLives = startingLives === null ? 1 : startingLives;
+    Object.values(this.state.players).forEach((p) => {
+      p.lives = resetLives;
     });
 
     this.broadcastRoom();
@@ -1145,6 +1183,7 @@ export default class ArenaServer implements PartyServer {
         (b) => (!botType || b.type === botType) && !existingBotNames.has(b.nickname),
       ) || BOT_ARCHETYPES[0];
 
+    const initialLives = this.state.startingLives === null ? 1 : (this.state.startingLives ?? 3);
     const botPlayer: ArenaPlayer = {
       id: `bot_${crypto.randomUUID().slice(0, 8)}`,
       nickname: existingBotNames.has(template.nickname)
@@ -1154,7 +1193,7 @@ export default class ArenaServer implements PartyServer {
       score: 0,
       streak: 0,
       bestStreak: 0,
-      lives: 3,
+      lives: initialLives,
       isReady: true,
       isHost: false,
       isBot: true,
@@ -1259,7 +1298,10 @@ export default class ArenaServer implements PartyServer {
               }
 
               const maskedScore = p.score - (p.lastAnswer.points || 0);
-              const maskedLives = !p.lastAnswer.correct ? p.lives + 1 : p.lives;
+              const maskedLives =
+                this.state!.startingLives !== null && !p.lastAnswer.correct
+                  ? p.lives + 1
+                  : p.lives;
 
               let preStreak = 0;
               for (let q = this.state!.currentQuestionIndex - 1; q >= 0; q--) {
@@ -1322,6 +1364,7 @@ export default class ArenaServer implements PartyServer {
       createdAt: this.state.createdAt,
       maxPlayers: this.state.maxPlayers,
       mode: this.state.mode,
+      startingLives: this.state.startingLives,
       packId: this.state.pack.id,
       hostTier: this.state.hostTier,
       classAnalytics: computeClassAnalytics(this.state as ServerRoom),

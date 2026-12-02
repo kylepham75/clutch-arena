@@ -1563,5 +1563,73 @@ describe("PartyKit ArenaServer Parity & Lifecycle Tests", () => {
       expect(mock.storageData.get("room_data").status).toBe("podium");
       expect(mock.lobbyFetchSpy).toHaveBeenCalled();
     });
+
+    it("supports 5, 10, and unlimited lives modes with host-only SET_LIVES_MODE in lobby", async () => {
+      const mock = createMockPartyRoom("LIVES-MODE-PARITY");
+      const server = new ArenaServer(mock.room);
+      const hostConn = createMockConnection("host_l");
+      const guestConn = createMockConnection("guest_l");
+
+      await server.onMessage(
+        JSON.stringify({
+          type: "INIT_ROOM",
+          payload: { hostNickname: "Host", hostTier: "contender", startingLives: 5 },
+        }),
+        hostConn as unknown as PartyConnection,
+      );
+      await server.onMessage(
+        JSON.stringify({
+          type: "JOIN_ROOM",
+          payload: { nickname: "Guest" },
+        }),
+        guestConn as unknown as PartyConnection,
+      );
+
+      const hostId = (JSON.parse(hostConn.sentMessages[0]) as any).hostPlayer.id;
+      const guestId = (JSON.parse(guestConn.sentMessages[0]) as any).player.id;
+      const state = (server as any).state as PartyRoomData;
+
+      expect(state.startingLives).toBe(5);
+      expect(state.players[hostId].lives).toBe(5);
+      expect(state.players[guestId].lives).toBe(5);
+
+      // Non-host rejected
+      expect(
+        (server as any).handleAction(guestId, { type: "SET_LIVES_MODE", startingLives: 10 }),
+      ).toBe(false);
+      expect(state.startingLives).toBe(5);
+
+      // Host switches to 10 then Unlimited (null)
+      expect(
+        (server as any).handleAction(hostId, { type: "SET_LIVES_MODE", startingLives: 10 }),
+      ).toBe(true);
+      expect(state.players[hostId].lives).toBe(10);
+      expect(state.players[guestId].lives).toBe(10);
+
+      expect(
+        (server as any).handleAction(hostId, { type: "SET_LIVES_MODE", startingLives: null }),
+      ).toBe(true);
+      expect(state.startingLives).toBeNull();
+      expect(((server as any).getClientState() as ArenaRoomState).startingLives).toBeNull();
+
+      // Cannot switch after match starts; wrong answers never eliminate in unlimited mode
+      (server as any).startRound(0);
+      expect(
+        (server as any).handleAction(hostId, { type: "SET_LIVES_MODE", startingLives: 3 }),
+      ).toBe(false);
+
+      const wrongIdx = (mockMicroeconomics.questions[0].correctIndex + 1) % 4;
+      (server as any).submitAnswer(hostId, wrongIdx);
+      (server as any).submitAnswer(guestId, wrongIdx);
+
+      expect(state.players[hostId].lives).toBe(1);
+      expect(state.players[hostId].status).toBe("submitted");
+      expect(state.players[guestId].lives).toBe(1);
+      expect(state.players[guestId].status).toBe("submitted");
+
+      vi.advanceTimersByTime(4_100);
+      expect(state.status).toBe("answering");
+      expect(state.currentQuestionIndex).toBe(1);
+    });
   });
 });

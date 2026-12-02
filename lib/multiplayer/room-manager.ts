@@ -11,6 +11,7 @@ import type {
   ArenaPlayer,
   ArenaQuestionStat,
   ArenaRoomState,
+  ArenaStartingLives,
   MultiplayerQuestion,
   RevealedFeedback,
   RoomStatus,
@@ -56,6 +57,7 @@ export type ServerRoom = {
   hostTier: UserTier;
   status: RoomStatus;
   mode: "exact" | "variants";
+  startingLives: ArenaStartingLives;
   pack: StudyPack;
   currentQuestionIndex: number;
   totalQuestions: number;
@@ -251,7 +253,10 @@ export function getClientState(
             }
 
             const maskedScore = p.score - (p.lastAnswer.points || 0);
-            const maskedLives = !p.lastAnswer.correct ? p.lives + 1 : p.lives;
+            const maskedLives =
+              room.startingLives !== null && !p.lastAnswer.correct
+                ? p.lives + 1
+                : p.lives;
 
             let preStreak = 0;
             for (let q = room.currentQuestionIndex - 1; q >= 0; q--) {
@@ -314,6 +319,7 @@ export function getClientState(
     createdAt: room.createdAt,
     maxPlayers: room.maxPlayers,
     mode: room.mode,
+    startingLives: room.startingLives,
     packId: room.pack.id,
     hostTier: room.hostTier,
     classAnalytics: computeClassAnalytics(room),
@@ -326,6 +332,7 @@ export function createRoom(params: {
   hostAvatar?: string;
   title?: string;
   mode?: "exact" | "variants";
+  startingLives?: ArenaStartingLives;
   pack?: StudyPack;
   maxPlayers?: number;
   hostTier?: UserTier;
@@ -387,6 +394,10 @@ export function createRoom(params: {
     code = generateRoomCode();
   }
 
+  const startingLives: ArenaStartingLives =
+    params.startingLives === undefined ? 3 : params.startingLives;
+  const initialLives = startingLives ?? 1;
+
   const hostPlayer: ArenaPlayer = {
     id: `player_${crypto.randomUUID().slice(0, 8)}`,
     nickname: params.hostNickname.trim(),
@@ -394,7 +405,7 @@ export function createRoom(params: {
     score: 0,
     streak: 0,
     bestStreak: 0,
-    lives: 3,
+    lives: initialLives,
     isReady: true,
     isHost: true,
     isBot: false,
@@ -429,6 +440,7 @@ export function createRoom(params: {
     hostTier,
     status: "lobby",
     mode,
+    startingLives,
     pack,
     currentQuestionIndex: -1,
     totalQuestions: pack.questions.length,
@@ -474,6 +486,7 @@ export function joinRoom(
     return null;
   }
 
+  const initialLives = room.startingLives === null ? 1 : (room.startingLives ?? 3);
   const player: ArenaPlayer = {
     id: `player_${crypto.randomUUID().slice(0, 8)}`,
     nickname: params.nickname.trim(),
@@ -481,7 +494,7 @@ export function joinRoom(
     score: 0,
     streak: 0,
     bestStreak: 0,
-    lives: 3,
+    lives: initialLives,
     isReady: false,
     isHost: false,
     isBot: false,
@@ -515,6 +528,7 @@ export function addBotToRoom(code: string, botType?: BotProfile["type"]): ArenaP
       (b) => (!botType || b.type === botType) && !existingBotNames.has(b.nickname),
     ) || BOT_ARCHETYPES[0];
 
+  const initialLives = room.startingLives === null ? 1 : (room.startingLives ?? 3);
   const botPlayer: ArenaPlayer = {
     id: `bot_${crypto.randomUUID().slice(0, 8)}`,
     nickname: existingBotNames.has(template.nickname)
@@ -524,7 +538,7 @@ export function addBotToRoom(code: string, botType?: BotProfile["type"]): ArenaP
     score: 0,
     streak: 0,
     bestStreak: 0,
-    lives: 3,
+    lives: initialLives,
     isReady: true,
     isHost: false,
     isBot: true,
@@ -670,7 +684,9 @@ export function submitAnswer(
     player.score += earnedPoints;
   } else {
     player.streak = 0;
-    player.lives = Math.max(0, player.lives - 1);
+    if (room.startingLives !== null) {
+      player.lives = Math.max(0, player.lives - 1);
+    }
   }
 
   player.lastAnswer = {
@@ -680,7 +696,8 @@ export function submitAnswer(
     answeredAtMs: answerTime,
   };
 
-  player.status = player.lives === 0 ? "eliminated" : "submitted";
+  player.status =
+    room.startingLives !== null && player.lives === 0 ? "eliminated" : "submitted";
   resetRoomIdleTimeout(room);
 
   // Check if all active players have submitted (or no human players remain alive)
@@ -705,8 +722,11 @@ function handleRoundTimeout(room: ServerRoom) {
   Object.values(room.players).forEach((p) => {
     if (p.lives > 0 && p.status === "answering") {
       p.streak = 0;
-      p.lives = Math.max(0, p.lives - 1);
-      p.status = p.lives === 0 ? "eliminated" : "submitted";
+      if (room.startingLives !== null) {
+        p.lives = Math.max(0, p.lives - 1);
+      }
+      p.status =
+        room.startingLives !== null && p.lives === 0 ? "eliminated" : "submitted";
       p.lastAnswer = {
         selected: null,
         correct: false,
@@ -735,7 +755,7 @@ export function finishQuestionRound(room: ServerRoom) {
       };
     }
 
-    if (player.lives === 0 && qIdx + 1 < 5) {
+    if (room.startingLives !== null && player.lives === 0 && qIdx + 1 < 5) {
       room.earlyEliminatedIds.add(player.id);
     }
   });
@@ -893,14 +913,35 @@ export function rematch(code: string, hostId: string): boolean {
   room.roundHistory = {};
   room.earlyEliminatedIds.clear();
 
+  const resetLives = room.startingLives === null ? 1 : (room.startingLives ?? 3);
   Object.values(room.players).forEach((p) => {
     p.score = 0;
     p.streak = 0;
     p.bestStreak = 0;
-    p.lives = 3;
+    p.lives = resetLives;
     p.status = "waiting";
     p.lastAnswer = null;
     p.isReady = p.isHost || p.isBot;
+  });
+
+  resetRoomIdleTimeout(room);
+  broadcastRoom(room);
+  return true;
+}
+
+export function setRoomLivesMode(
+  code: string,
+  hostId: string,
+  startingLives: ArenaStartingLives,
+): boolean {
+  const room = getRoom(code);
+  if (!room || room.status !== "lobby") return false;
+  if (room.hostId !== hostId) return false;
+
+  room.startingLives = startingLives;
+  const resetLives = startingLives === null ? 1 : startingLives;
+  Object.values(room.players).forEach((p) => {
+    p.lives = resetLives;
   });
 
   resetRoomIdleTimeout(room);

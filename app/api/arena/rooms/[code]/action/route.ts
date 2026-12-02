@@ -9,6 +9,7 @@ import {
   addBotToRoom,
   removeBotFromRoom,
   rematch,
+  setRoomLivesMode,
 } from "@/lib/multiplayer/room-manager";
 import { roomActionSchema } from "@/lib/schemas/multiplayer";
 import { getPartyHost } from "@/lib/multiplayer/party-config";
@@ -229,6 +230,16 @@ export async function POST(
         if (!rematched) {
           return NextResponse.json(
             { ok: false, error: { message: "Only the host can start a rematch." } },
+            { status: 403 },
+          );
+        }
+        break;
+      }
+      case "SET_LIVES_MODE": {
+        const updated = setRoomLivesMode(code, playerId, action.startingLives);
+        if (!updated) {
+          return NextResponse.json(
+            { ok: false, error: { message: "Only the host can change lives mode in the lobby." } },
             { status: 403 },
           );
         }

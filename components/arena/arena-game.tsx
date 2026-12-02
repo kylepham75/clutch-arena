@@ -80,7 +80,8 @@ export function ArenaGame({
   const audio = useGameAudio();
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const myPlayer = room.players[currentPlayer.id] || currentPlayer;
-  const isEliminated = myPlayer.lives <= 0;
+  const maxLives = room.startingLives === undefined ? 3 : room.startingLives;
+  const isEliminated = maxLives !== null && myPlayer.lives <= 0;
 
   // Reset choice when moving to a new question
   useEffect(() => {
@@ -201,16 +202,30 @@ export function ArenaGame({
 
             <div className="hud-metric">
               <span className="metric-label">{t.arena.livesLabel}</span>
-              <div className="lives-row">
-                {[1, 2, 3].map((heart) => (
-                  <Heart
-                    key={heart}
-                    size={17}
-                    fill={heart <= myPlayer.lives ? "#e96943" : "none"}
-                    color={heart <= myPlayer.lives ? "#e96943" : "#cbd2c2"}
-                  />
-                ))}
-              </div>
+              {maxLives === null ? (
+                <div className="lives-row flex items-center gap-1 text-xs font-bold text-[#e96943]">
+                  <Heart size={16} fill="#e96943" color="#e96943" />
+                  <span>∞ {t.arena.unlimitedLives}</span>
+                </div>
+              ) : maxLives <= 5 ? (
+                <div className="lives-row">
+                  {Array.from({ length: maxLives }, (_, idx) => idx + 1).map((heart) => (
+                    <Heart
+                      key={heart}
+                      size={17}
+                      fill={heart <= myPlayer.lives ? "#e96943" : "none"}
+                      color={heart <= myPlayer.lives ? "#e96943" : "#cbd2c2"}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="lives-row flex items-center gap-1 text-xs font-bold text-[#e96943]">
+                  <Heart size={16} fill="#e96943" color="#e96943" />
+                  <span>
+                    {myPlayer.lives}/{maxLives}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -354,7 +369,7 @@ export function ArenaGame({
               <AnimatePresence>
                 {sortedPlayers.map((player, rank) => {
                   const isMe = player.id === currentPlayer.id;
-                  const isDead = player.lives <= 0;
+                  const isDead = maxLives !== null && player.lives <= 0;
 
                   return (
                     <motion.div
@@ -372,7 +387,11 @@ export function ArenaGame({
                         </span>
                         <div className="player-stats-sub">
                           <span className="lives-dots">
-                            {"♥".repeat(player.lives)}
+                            {maxLives === null
+                              ? "∞ ♥"
+                              : maxLives <= 5
+                                ? "♥".repeat(player.lives)
+                                : `♥ ${player.lives}`}
                           </span>
                           {player.streak >= 3 && (
                             <span className="streak-tag">

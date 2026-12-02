@@ -6,7 +6,7 @@ import { ArenaLobby } from "./arena-lobby";
 import { ArenaGame } from "./arena-game";
 import { ArenaPodium } from "./arena-podium";
 import { useArenaRoom } from "@/hooks/use-arena-room";
-import type { ArenaPlayer, ArenaRoomState } from "@/lib/schemas/multiplayer";
+import type { ArenaPlayer, ArenaRoomState, ArenaStartingLives } from "@/lib/schemas/multiplayer";
 import type { StudyPack } from "@/lib/schemas/question";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, AlertTriangle } from "lucide-react";
@@ -56,6 +56,7 @@ export function ArenaManager({
     addBot,
     removeBot,
     rematch,
+    setLivesMode,
   } = useArenaRoom(roomCode, player, playerToken);
 
   useEffect(() => {
@@ -73,8 +74,10 @@ export function ArenaManager({
       nickname: string;
       avatar: string;
       mode: "exact" | "variants";
+      startingLives?: ArenaStartingLives;
       title?: string;
       pack?: any;
+      maxPlayers?: number;
     }) => {
       try {
         const res = await fetch("/api/arena/rooms", {
@@ -84,8 +87,10 @@ export function ArenaManager({
             hostNickname: params.nickname,
             hostAvatar: params.avatar,
             mode: params.mode,
+            startingLives: params.startingLives,
             title: params.title,
             pack: params.pack,
+            maxPlayers: params.maxPlayers,
           }),
         });
 
@@ -225,6 +230,7 @@ export function ArenaManager({
           onToggleReady={toggleReady}
           onAddBot={addBot}
           onRemoveBot={removeBot}
+          onSetLivesMode={setLivesMode}
         />
       )}
 

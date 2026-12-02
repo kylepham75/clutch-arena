@@ -385,6 +385,9 @@ export interface TranslationDict {
     samplePack: string;
     userLibrary: string;
     practiceMode: string;
+    livesModeLabel: string;
+    livesOptionSuffix: string;
+    unlimitedLives: string;
     classicRecall: string;
     classicRecallDesc: string;
     conceptRemix: string;
@@ -1404,6 +1407,9 @@ export const translations: Record<Language, TranslationDict> = {
       samplePack: "Sample pack",
       userLibrary: "User Library",
       practiceMode: "PRACTICE MODE",
+      livesModeLabel: "LIVES MODE",
+      livesOptionSuffix: "lives",
+      unlimitedLives: "Unlimited",
       classicRecall: "Classic recall",
       classicRecallDesc: "Preserve original question wording",
       conceptRemix: "Concept remix",
@@ -2422,6 +2428,9 @@ export const translations: Record<Language, TranslationDict> = {
       samplePack: "Bộ đề mẫu",
       userLibrary: "Thư viện người dùng",
       practiceMode: "CHẾ ĐỘ LUYỆN TẬP",
+      livesModeLabel: "CHẾ ĐỘ MẠNG",
+      livesOptionSuffix: "mạng",
+      unlimitedLives: "Vô hạn",
       classicRecall: "Ôn tập kinh điển",
       classicRecallDesc: "Giữ nguyên câu chữ gốc",
       conceptRemix: "Biến thể câu hỏi (Remix)",

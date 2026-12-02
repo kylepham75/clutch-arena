@@ -100,12 +100,13 @@ export function buildClassGradebookCsv(room: ArenaRoomState): string {
     "Status",
   ];
 
+  const isUnlimitedLives = room.startingLives === null;
   const playerRows = rankings.map((p, idx) => [
     idx + 1,
     p.nickname,
     p.score,
     p.bestStreak,
-    p.lives,
+    isUnlimitedLives ? "Unlimited" : p.lives,
     p.status,
   ]);
 
@@ -316,7 +317,10 @@ export function ArenaPodium({
                       {p.nickname} {isMe && <small> ({t.arena.youPill})</small>}
                     </strong>
                     <small>
-                      {t.arena.bestStreakLabel}: {p.bestStreak} · {p.lives} {t.arena.livesRemaining}
+                      {t.arena.bestStreakLabel}: {p.bestStreak} ·{" "}
+                      {room.startingLives === null
+                        ? `∞ ${t.arena.unlimitedLives}`
+                        : `${p.lives} ${t.arena.livesRemaining}`}
                     </small>
                   </div>
                   <strong className="score-xp">{p.score} XP</strong>
