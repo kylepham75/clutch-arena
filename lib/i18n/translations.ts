@@ -271,6 +271,9 @@ export interface TranslationDict {
     noFileSelected: string;
     tooLargeError: string;
     guestLimitError: string;
+    guestTrialAvailableBadge: string;
+    guestTrialUsedBadge: string;
+    signInFreeCta: string;
     cancelledError: string;
     genericIngestError: string;
     extractingStructure: string;
@@ -337,6 +340,8 @@ export interface TranslationDict {
     debriefLimitTitle: string;
     debriefLimitDesc: string;
     debriefUpgradeBtn: string;
+    signInRequired: string;
+    signInCta: string;
   };
   library: {
     title: string;
@@ -737,6 +742,7 @@ export interface TranslationDict {
     modalDemoBtn: string;
     coachTeaserTitle: string;
     coachTeaserDesc: string;
+    signInFreeBadge: string;
   };
   auth: {
     myAccount: string;
@@ -746,6 +752,9 @@ export interface TranslationDict {
     guestDesc: string;
     guestLimitTitle: string;
     guestLimitDesc: string;
+    signInRequiredTitle: string;
+    signInRequiredDesc: string;
+    guestTrialTag: string;
     localDevMode: string;
     cloudSync: string;
     activeStatus: string;
@@ -1292,7 +1301,10 @@ export const translations: Record<Language, TranslationDict> = {
       errorPrefix: "Error",
       noFileSelected: "Please select at least one file to upload.",
       tooLargeError: "Combined files exceed 25 MB limit. Please select fewer or smaller files.",
-      guestLimitError: "Guest rolling AI quota reached (0% remaining). Sign in or create a free account to unlock your renewable rolling % AI quota.",
+      guestLimitError: "Your 1 free guest quiz deck has been used. Sign in or create a free account to unlock your rolling % AI quota.",
+      guestTrialAvailableBadge: "Guest Trial: 1 free quiz deck",
+      guestTrialUsedBadge: "Trial used · Sign in free",
+      signInFreeCta: "Sign In / Create Free Account",
       cancelledError: "Upload was cancelled.",
       genericIngestError: "Something went wrong while processing the document.",
       extractingStructure: "Extracting structure across",
@@ -1359,6 +1371,8 @@ export const translations: Record<Language, TranslationDict> = {
       debriefLimitTitle: "Rolling AI Quota Reached (0%)",
       debriefLimitDesc: "You have used 100% of your current rolling AI quota. Wait for your rolling window to reset or upgrade to Cram Pass or Pro for a larger % AI quota.",
       debriefUpgradeBtn: "Upgrade for More AI Quota",
+      signInRequired: "Sign in or create a free account to ask AI Coach.",
+      signInCta: "Sign In Free",
     },
     library: {
       title: "Study Library",
@@ -1760,6 +1774,7 @@ export const translations: Record<Language, TranslationDict> = {
       coachTeaserTitle: "Free AI Coach Debrief Included",
       coachTeaserDesc:
         "All accounts include unlimited Socratic AI Coach follow-ups within your rolling % AI quota. Upgrade to Cram Pass or Pro for a larger % AI quota and full-deck Clutch Notes.",
+      signInFreeBadge: "Sign in free to unlock AI quota",
     },
     auth: {
       myAccount: "My Account",
@@ -1767,8 +1782,11 @@ export const translations: Record<Language, TranslationDict> = {
       createAccountTitle: "Create a Free Account",
       accountDesc: "Manage your ClutchArena study account, quotas, and preferences.",
       guestDesc: "Sign in to save study packs across devices, track active recall progress, and compete in the arena.",
-      guestLimitTitle: "Guest AI Quota Reached (0%)",
-      guestLimitDesc: "Your guest rolling AI quota is at 0%. Create a free account to unlock your renewable rolling % AI quota, cloud deck saves, and multiplayer battles!",
+      guestLimitTitle: "Free Guest Trial Used (1/1 Deck)",
+      guestLimitDesc: "You've used your 1 free guest quiz deck. Create a free account to unlock your renewable rolling % AI quota, AI Coach, Clutch Notes, cloud saves, and multiplayer battles!",
+      signInRequiredTitle: "Sign In Required",
+      signInRequiredDesc: "Sign in or create a free account to unlock AI Coach, Clutch Notes, and your rolling % AI quota.",
+      guestTrialTag: "1 free deck",
       localDevMode: "🛠️ Local Development Mode",
       cloudSync: "Cloud Sync",
       activeStatus: "Active ✓",
@@ -2313,7 +2331,10 @@ export const translations: Record<Language, TranslationDict> = {
       errorPrefix: "Lỗi",
       noFileSelected: "Vui lòng chọn ít nhất một tệp để tải lên.",
       tooLargeError: "Tổng dung lượng vượt quá giới hạn 25 MB. Vui lòng chọn ít tệp hơn hoặc tệp nhỏ hơn.",
-      guestLimitError: "Đã hết hạn mức AI dùng thử cho khách (còn 0%). Hãy đăng nhập hoặc tạo tài khoản miễn phí để mở khóa hạn mức AI % luân phiên.",
+      guestLimitError: "Bạn đã dùng hết 1 bộ đề trắc nghiệm dùng thử cho khách. Đăng nhập hoặc tạo tài khoản miễn phí để mở khóa hạn mức AI % luân phiên.",
+      guestTrialAvailableBadge: "Dùng thử: 1 bộ đề miễn phí",
+      guestTrialUsedBadge: "Hết lượt thử · Đăng nhập miễn phí",
+      signInFreeCta: "Đăng nhập / Tạo tài khoản miễn phí",
       cancelledError: "Đã hủy tải lên.",
       genericIngestError: "Đã xảy ra lỗi khi xử lý tài liệu.",
       extractingStructure: "Đang trích xuất cấu trúc từ",
@@ -2380,6 +2401,8 @@ export const translations: Record<Language, TranslationDict> = {
       debriefLimitTitle: "Đã hết hạn mức AI luân phiên (0%)",
       debriefLimitDesc: "Bạn đã sử dụng 100% hạn mức AI luân phiên hiện tại. Hãy chờ chu kỳ tự làm mới hoặc nâng cấp Vé Ôn Thi / Pro để nhận hạn mức AI % lớn hơn.",
       debriefUpgradeBtn: "Nâng cấp Hạn mức AI",
+      signInRequired: "Đăng nhập hoặc tạo tài khoản miễn phí để trò chuyện với Gia sư AI.",
+      signInCta: "Đăng nhập miễn phí",
     },
     library: {
       title: "Thư viện bộ đề",
@@ -2781,6 +2804,7 @@ export const translations: Record<Language, TranslationDict> = {
       coachTeaserTitle: "Bao gồm gia sư AI phản hồi miễn phí",
       coachTeaserDesc:
         "Mọi tài khoản đều hỗ trợ hỏi đáp Gia sư AI Socratic không giới hạn lượt trong hạn mức AI % luân phiên. Nâng cấp Vé Ôn Thi hoặc Pro để nhận hạn mức % lớn hơn và tóm tắt trọn bộ slide.",
+      signInFreeBadge: "Đăng nhập miễn phí để mở khóa hạn mức AI",
     },
     auth: {
       myAccount: "Tài khoản của tôi",
@@ -2788,8 +2812,11 @@ export const translations: Record<Language, TranslationDict> = {
       createAccountTitle: "Tạo tài khoản miễn phí",
       accountDesc: "Quản lý tài khoản học tập ClutchArena, hạn mức và tùy chọn của bạn.",
       guestDesc: "Đăng nhập để đồng bộ bộ đề trên mọi thiết bị, lưu tiến độ học tập và thi đấu tại đấu trường.",
-      guestLimitTitle: "Đã hết hạn mức AI dùng thử cho Khách (0%)",
-      guestLimitDesc: "Hạn mức AI luân phiên dùng thử cho khách đã còn 0%. Hãy tạo tài khoản miễn phí để mở khóa hạn mức AI % luân phiên tự làm mới, lưu bộ đề đám mây và thi đấu nhiều người!",
+      guestLimitTitle: "Đã dùng hết lượt thử cho Khách (1/1 bộ đề)",
+      guestLimitDesc: "Bạn đã dùng hết 1 bộ đề trắc nghiệm miễn phí cho khách. Tạo tài khoản miễn phí để mở khóa hạn mức AI % luân phiên, Gia sư AI, Clutch Notes, lưu đám mây và đấu trường!",
+      signInRequiredTitle: "Cần đăng nhập tài khoản miễn phí",
+      signInRequiredDesc: "Đăng nhập hoặc tạo tài khoản miễn phí để mở khóa Gia sư AI, Clutch Notes và hạn mức AI % luân phiên.",
+      guestTrialTag: "1 bộ đề thử",
       localDevMode: "🛠️ Chế độ Phát triển Cục bộ",
       cloudSync: "Đồng bộ đám mây",
       activeStatus: "Đang bật ✓",

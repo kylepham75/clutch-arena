@@ -1203,6 +1203,14 @@ export interface UnlockedDeckRecord {
 export type QuotaActionKind = "deck" | "notes" | "coach" | "ocr";
 export type QuotaBottleneckScope = "window" | "weekly" | "cycle";
 
+export const GUEST_TRIAL_MAX_DECKS = 1;
+
+export interface GuestTrialStatus {
+  maxDecks: number;
+  decksUsed: number;
+  remainingDecks: number;
+}
+
 export interface ClientQuotaSummary {
   remainingPct: number;
   usedPct: number;
@@ -1305,7 +1313,9 @@ export interface DeckQuotaReservationResult {
     | "DECK_CREDITS_EXCEEDED"
     | "COGS_CEILING_EXCEEDED"
     | "QUOTA_EXCEEDED"
-    | "REGENERATION_LIMIT_EXCEEDED";
+    | "REGENERATION_LIMIT_EXCEEDED"
+    | "GUEST_TRIAL_EXHAUSTED"
+    | "AUTH_REQUIRED";
   cacheHit: boolean;
   creditConsumed: boolean;
   isRegeneration: boolean;
@@ -1826,6 +1836,84 @@ export async function getRollingQuotaSnapshot(
   return computeRollingQuotaSnapshot(ledger, userTier, region, nowMs);
 }
 
+/**
+ * Returns the 1-deck guest trial status for an unauthenticated IP.
+ */
+export async function getGuestTrialStatus(
+  ip: string,
+  region: BillingRegion = "VN",
+): Promise<GuestTrialStatus> {
+  const ledger = await getUserQuotaLedger({ ip }, "contender", region);
+  const decksUsed = Math.min(
+    GUEST_TRIAL_MAX_DECKS,
+    Math.max(0, Number(ledger.deckCreditsUsed ?? 0)),
+  );
+  return {
+    maxDecks: GUEST_TRIAL_MAX_DECKS,
+    decksUsed,
+    remainingDecks: Math.max(0, GUEST_TRIAL_MAX_DECKS - decksUsed),
+  };
+}
+
+/**
+ * Atomically consumes the single 1-deck guest trial slot for an unauthenticated IP
+ * (used on shared-cache hits where no LLM cost reservation occurs).
+ */
+export async function consumeGuestTrialSlot(
+  ip: string,
+  region: BillingRegion = "VN",
+): Promise<{ allowed: boolean; guestTrial: GuestTrialStatus }> {
+  const actorKey = resolveActorKey({ ip });
+  return withActorQuotaLock(actorKey, async () => {
+    const ledger = await getUserQuotaLedger(actorKey, "contender", region);
+    const used = Math.max(0, Number(ledger.deckCreditsUsed ?? 0));
+    if (used >= GUEST_TRIAL_MAX_DECKS) {
+      return {
+        allowed: false,
+        guestTrial: {
+          maxDecks: GUEST_TRIAL_MAX_DECKS,
+          decksUsed: GUEST_TRIAL_MAX_DECKS,
+          remainingDecks: 0,
+        },
+      };
+    }
+
+    ledger.deckCreditsUsed = used + 1;
+    ledger.decksGeneratedCount = ledger.deckCreditsUsed;
+    ledger.dailyBurstUsed = (ledger.dailyBurstUsed ?? 0) + 1;
+    await saveUserQuotaLedger(ledger);
+
+    return {
+      allowed: true,
+      guestTrial: {
+        maxDecks: GUEST_TRIAL_MAX_DECKS,
+        decksUsed: GUEST_TRIAL_MAX_DECKS,
+        remainingDecks: 0,
+      },
+    };
+  });
+}
+
+/**
+ * Marks the IP's 1-deck guest trial as consumed after an authenticated user on
+ * that IP uses AI generation, preventing sign-out double-dipping.
+ */
+export async function markGuestTrialUsedForIp(
+  ip: string,
+  region: BillingRegion = "VN",
+): Promise<void> {
+  if (!ip || !ip.trim()) return;
+  const actorKey = resolveActorKey({ ip });
+  await withActorQuotaLock(actorKey, async () => {
+    const ledger = await getUserQuotaLedger(actorKey, "contender", region);
+    if ((ledger.deckCreditsUsed ?? 0) < GUEST_TRIAL_MAX_DECKS) {
+      ledger.deckCreditsUsed = GUEST_TRIAL_MAX_DECKS;
+      ledger.decksGeneratedCount = ledger.deckCreditsUsed;
+      await saveUserQuotaLedger(ledger);
+    }
+  });
+}
+
 export async function saveUserQuotaLedger(ledger: UserQuotaLedger): Promise<void> {
   const actorKey = resolveActorKey(ledger.userId);
   ledger.userId = actorKey;
@@ -1955,6 +2043,7 @@ export async function checkAndReserveDeckQuota(
   const nowMs = options?.nowMs ?? Date.now();
 
   return withActorQuotaLock(actorKey, async () => {
+    const isGuestActor = effectiveTier === "guest";
     const userTier = toUserTier(effectiveTier);
     const isPaid =
       userTier === "cram_pass" ||
@@ -1964,6 +2053,44 @@ export async function checkAndReserveDeckQuota(
     const limits = TIER_LIMITS[userTier];
     const ledger = await getUserQuotaLedger(actorKey, userTier, effectiveRegion, nowMs);
     const baseQuota = computeRollingQuotaSnapshot(ledger, userTier, effectiveRegion, nowMs);
+
+    if (isGuestActor && (actionKind === "coach" || actionKind === "notes")) {
+      return {
+        allowed: false,
+        reserved: false,
+        reason: "AUTH_REQUIRED",
+        cacheHit: false,
+        creditConsumed: false,
+        isRegeneration: false,
+        isHaikuOverflow: false,
+        creditsUsed: ledger.deckCreditsUsed,
+        creditsLimit: GUEST_TRIAL_MAX_DECKS,
+        dailyBurstUsed: ledger.dailyBurstUsed,
+        dailyBurstLimit: 0,
+        cogsStatus: baseQuota.degradationStatus,
+        quota: baseQuota,
+        ledger,
+      };
+    }
+
+    if (isGuestActor && (ledger.deckCreditsUsed ?? 0) >= GUEST_TRIAL_MAX_DECKS) {
+      return {
+        allowed: false,
+        reserved: false,
+        reason: "GUEST_TRIAL_EXHAUSTED",
+        cacheHit: false,
+        creditConsumed: false,
+        isRegeneration: false,
+        isHaikuOverflow: false,
+        creditsUsed: ledger.deckCreditsUsed,
+        creditsLimit: GUEST_TRIAL_MAX_DECKS,
+        dailyBurstUsed: ledger.dailyBurstUsed,
+        dailyBurstLimit: 0,
+        cogsStatus: baseQuota.degradationStatus,
+        quota: baseQuota,
+        ledger,
+      };
+    }
 
     // 1. Check if contentHash exists in shared_deck_cache (unless bypassCache requested)
     let cachedDeck: SharedDeckCacheEntry | null = null;
@@ -1990,17 +2117,27 @@ export async function checkAndReserveDeckQuota(
     }
 
     // Shared Cache Hit: consumes 0% quota and incurs $0.00 COGS even when quota is at 0%
+    // Guests still consume their 1-deck lifetime trial slot so cache hits cannot bypass the 1-deck cap.
     if (cachedDeck) {
+      let guestCreditConsumed = false;
+      if (isGuestActor && actionKind === "deck") {
+        ledger.deckCreditsUsed += 1;
+        ledger.decksGeneratedCount = ledger.deckCreditsUsed;
+        ledger.dailyBurstUsed += 1;
+        await saveUserQuotaLedger(ledger);
+        guestCreditConsumed = true;
+      }
+
       return {
         allowed: true,
         reserved: false,
         cacheHit: true,
-        creditConsumed: false,
+        creditConsumed: guestCreditConsumed,
         isRegeneration: false,
         isHaikuOverflow: false,
         reservedCostUsd: 0,
         creditsUsed: ledger.deckCreditsUsed,
-        creditsLimit: 0,
+        creditsLimit: isGuestActor ? GUEST_TRIAL_MAX_DECKS : 0,
         dailyBurstUsed: ledger.dailyBurstUsed,
         dailyBurstLimit: 0,
         cogsStatus: baseQuota.degradationStatus,

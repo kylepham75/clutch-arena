@@ -24,6 +24,7 @@ import {
   checkAndReserveDeckQuota,
   checkRateLimit,
   getClientIp,
+  markGuestTrialUsedForIp,
   recordDeckGenerationCogs,
   rollbackDeckQuotaReservation,
   toClientQuota,
@@ -415,6 +416,23 @@ export function createCoachHandler(
     }
 
     const auth = await verifyAuth(request);
+    const isAuthenticatedOrOfflineDev =
+      auth.authenticated ||
+      (auth.devMode === true &&
+        process.env.NODE_ENV !== "production" &&
+        request.headers.get("x-enforce-auth") !== "true");
+    if (!isAuthenticatedOrOfflineDev) {
+      return Response.json(
+        {
+          ok: false,
+          error: {
+            code: "AUTH_REQUIRED",
+            message: "Sign in or create a free account to use AI Coach.",
+          },
+        },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const clientIp = getClientIp(request);
     const rateLimitKey = auth.authenticated ? `user:${auth.user.id}` : `ip:${clientIp}`;
     const isRateLimitBypass = process.env.NODE_ENV === "test" && dependencies.rateLimiter === undefined;
@@ -528,6 +546,13 @@ export function createCoachHandler(
       quotaReserved = Boolean(quotaResult.reserved ?? true);
       if (typeof quotaResult.reservedCostUsd === "number") {
         reservedCostUsd = quotaResult.reservedCostUsd;
+      }
+      if (auth.authenticated) {
+        try {
+          await markGuestTrialUsedForIp(clientIp, billingRegion);
+        } catch {
+          // ignore guest-IP marker errors
+        }
       }
     }
 

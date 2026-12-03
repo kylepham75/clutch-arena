@@ -911,10 +911,10 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
     expect(blocked.reason).toBe("COGS_CEILING_EXCEEDED");
   });
 
-  it("enforces 3d (72h) rolling window + 30d (720h) anti-abuse guard ($0.32) for free tier (contender & guest)", async () => {
-    const guestActor = { ip: "203.0.113.77" };
-    // Contender/guest: 72h primary = $0.08, 720h guard = $0.32, no cycle ceiling
-    const initSnap = await getRollingQuotaSnapshot(guestActor, "guest", "VN", BASE_NOW);
+  it("enforces 3d (72h) rolling window + 30d (720h) anti-abuse guard ($0.32) for authenticated free contender accounts", async () => {
+    const freeActor = { userId: "free-contender-30d" };
+    // Contender: 72h primary = $0.08, 720h guard = $0.32, no cycle ceiling
+    const initSnap = await getRollingQuotaSnapshot(freeActor, "contender", "VN", BASE_NOW);
     expect(initSnap.windowHours).toBe(72);
     expect(initSnap.windowBudgetUsd).toBe(0.08);
     expect(initSnap.guardBudgetUsd).toBe(0.32);
@@ -923,22 +923,22 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
     // Exhaust 4 consecutive 72h windows ($0.08 x 4 = $0.32) inside 30 days
     for (let cycle = 0; cycle < 4; cycle++) {
       const t = BASE_NOW + cycle * 72 * 3_600_000 + cycle * 1000;
-      const res = await checkAndReserveDeckQuota(guestActor, "guest", `free-cycle-${cycle}`, {
+      const res = await checkAndReserveDeckQuota(freeActor, "contender", `free-cycle-${cycle}`, {
         estimatedCostUsd: 0.08,
         nowMs: t,
       });
       expect(res.allowed).toBe(true);
-      await recordDeckGenerationCogs(guestActor, "guest", 0.08, 0.08, "VN", t);
+      await recordDeckGenerationCogs(freeActor, "contender", 0.08, 0.08, "VN", t);
     }
 
     // Even after another 72h window rollover (4 * 72h = 288h < 720h), 30d guard ($0.32) blocks
     const at12Days = BASE_NOW + 4 * 72 * 3_600_000 + 10_000;
-    const guardSnap = await getRollingQuotaSnapshot(guestActor, "guest", "VN", at12Days);
+    const guardSnap = await getRollingQuotaSnapshot(freeActor, "contender", "VN", at12Days);
     expect(guardSnap.remainingPct).toBe(0);
     expect(guardSnap.bottleneckScope).toBe("weekly");
     expect(guardSnap.windowHours).toBe(720);
 
-    const blockedBy30d = await checkAndReserveDeckQuota(guestActor, "guest", "free-blocked", {
+    const blockedBy30d = await checkAndReserveDeckQuota(freeActor, "contender", "free-blocked", {
       nowMs: at12Days,
     });
     expect(blockedBy30d.allowed).toBe(false);
@@ -946,9 +946,65 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
 
     // After 30 days (720h), free tier renews cleanly
     const at30Days = BASE_NOW + 720 * 3_600_000 + 20_000;
-    const renewedSnap = await getRollingQuotaSnapshot(guestActor, "guest", "VN", at30Days);
+    const renewedSnap = await getRollingQuotaSnapshot(freeActor, "contender", "VN", at30Days);
     expect(renewedSnap.remainingPct).toBe(100);
     expect(renewedSnap.windowHours).toBe(72);
+  });
+
+  it("strictly caps unauthenticated guests at 1 deck total with no 72h/30d renewal, no cache bypass, and blocks coach/notes", async () => {
+    const guestActor = { ip: "203.0.113.77" };
+    await setSharedDeckCache({
+      contentHash: "guest-cached-deck",
+      language: "en",
+      mode: "variants",
+      focusHash: "",
+      pipelineVersion: "v2",
+      questionPool: [{ id: "q1", question: "Cached Q" }],
+    });
+
+    // Guests are blocked from coach & notes immediately
+    const coachRes = await checkAndReserveDeckQuota(guestActor, "guest", "coach-1", {
+      actionKind: "coach",
+      nowMs: BASE_NOW,
+    });
+    expect(coachRes.allowed).toBe(false);
+    expect(coachRes.reason).toBe("AUTH_REQUIRED");
+
+    const notesRes = await checkAndReserveDeckQuota(guestActor, "guest", "notes-1", {
+      actionKind: "notes",
+      nowMs: BASE_NOW,
+    });
+    expect(notesRes.allowed).toBe(false);
+    expect(notesRes.reason).toBe("AUTH_REQUIRED");
+
+    // 1st guest deck succeeds
+    const firstDeck = await checkAndReserveDeckQuota(guestActor, "guest", "guest-deck-1", {
+      actionKind: "deck",
+      estimatedCostUsd: 0.02,
+      nowMs: BASE_NOW,
+    });
+    expect(firstDeck.allowed).toBe(true);
+    await recordDeckGenerationCogs(guestActor, "guest", 0.02, 0.02, "VN", BASE_NOW);
+
+    // 2nd guest deck is rejected even after 72h and 30d rollover, and even on a shared cache hit
+    const after35Days = BASE_NOW + 35 * 24 * 3_600_000;
+    const secondUncached = await checkAndReserveDeckQuota(guestActor, "guest", "guest-deck-2", {
+      actionKind: "deck",
+      nowMs: after35Days,
+    });
+    expect(secondUncached.allowed).toBe(false);
+    expect(secondUncached.reason).toBe("GUEST_TRIAL_EXHAUSTED");
+
+    const secondCached = await checkAndReserveDeckQuota(guestActor, "guest", "guest-cached-deck", {
+      actionKind: "deck",
+      language: "en",
+      mode: "variants",
+      focusHash: "",
+      pipelineVersion: "v2",
+      nowMs: after35Days,
+    });
+    expect(secondCached.allowed).toBe(false);
+    expect(secondCached.reason).toBe("GUEST_TRIAL_EXHAUSTED");
   });
 
   it("shares a single rolling quota pool across Deck, Notes, Vision OCR, and Coach", async () => {

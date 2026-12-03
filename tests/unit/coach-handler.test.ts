@@ -970,5 +970,50 @@ describe("coach HTTP handler", () => {
       expect(ledger.windowReservedUsd).toBe(0);
       expect(ledger.cogsReservedUsd).toBe(0);
     });
+
+    it("rejects unauthenticated guest requests with 401 AUTH_REQUIRED", async () => {
+      const handler = createCoachHandler({
+        getModel: () => createMockCoachStreamModel(),
+        verifyAuth: vi.fn(async () => ({
+          authenticated: false as const,
+          isGuest: true as const,
+          tier: "guest" as const,
+          devMode: false,
+        })),
+      });
+
+      const res = await handler(
+        coachRequest({
+          messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Explain elasticity" }] }],
+          document: { fileName: doc.fileName, sources: doc.sources },
+        }),
+      );
+      expect(res.status).toBe(401);
+      const json = await res.json();
+      expect(json.ok).toBe(false);
+      expect(json.error.code).toBe("AUTH_REQUIRED");
+    });
+
+    it("enforces 401 AUTH_REQUIRED when x-enforce-auth header is set even in devMode", async () => {
+      const handler = createCoachHandler({
+        getModel: () => createMockCoachStreamModel(),
+      });
+
+      const req = new Request("http://localhost:3000/api/coach", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-enforce-auth": "true",
+        },
+        body: JSON.stringify({
+          messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Explain elasticity" }] }],
+          document: { fileName: doc.fileName, sources: doc.sources },
+        }),
+      });
+      const res = await handler(req);
+      expect(res.status).toBe(401);
+      const json = await res.json();
+      expect(json.error.code).toBe("AUTH_REQUIRED");
+    });
   });
 });

@@ -17,8 +17,12 @@ import { verifyAuthToken } from "@/lib/auth/server-guard";
 import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
 import type { BillingRegion } from "@/lib/pricing/tiers";
 import {
+  GUEST_TRIAL_MAX_DECKS,
   checkRateLimit,
   getClientIp,
+  getGuestTrialStatus,
+  consumeGuestTrialSlot,
+  markGuestTrialUsedForIp,
   computeContentHash,
   computeFileSha256,
   getSharedDeckCache,
@@ -35,6 +39,9 @@ import {
 import type { GenerationResult, ParsedDocument } from "@/lib/schemas/ingestion";
 
 export const SHARED_CACHE_PIPELINE_VERSION = "v2";
+
+const GUEST_TRIAL_EXHAUSTED_MESSAGE =
+  "Your 1 free guest quiz deck has been used. Sign in or create a free account to keep generating quizzes.";
 
 function stripDistractorRationale<T extends Record<string, any>>(q: T): T {
   if (!q || typeof q !== "object") return q;
@@ -255,6 +262,28 @@ export function createIngestionHandler(
           );
         }
         checkConfiguration();
+
+        if (
+          !auth.authenticated &&
+          !isQuotaTestBypass &&
+          dependencies.quotaReservation === undefined
+        ) {
+          const guestStatus = await getGuestTrialStatus(clientIp, billingRegion);
+          if (guestStatus.remainingDecks <= 0) {
+            return json(
+              {
+                ok: false,
+                requestId,
+                error: {
+                  code: "AUTH_REQUIRED",
+                  message: GUEST_TRIAL_EXHAUSTED_MESSAGE,
+                },
+                guestTrial: guestStatus,
+              },
+              401,
+            );
+          }
+        }
       }
 
       let document: ParsedDocument;
@@ -435,6 +464,29 @@ export function createIngestionHandler(
           rejectedUnusableCache = true;
         }
 
+        if (
+          cachedDeck &&
+          !auth.authenticated &&
+          !isQuotaTestBypass &&
+          dependencies.quotaReservation === undefined
+        ) {
+          const trialConsume = await consumeGuestTrialSlot(clientIp, billingRegion);
+          if (!trialConsume.allowed) {
+            return json(
+              {
+                ok: false,
+                requestId,
+                error: {
+                  code: "AUTH_REQUIRED",
+                  message: GUEST_TRIAL_EXHAUSTED_MESSAGE,
+                },
+                guestTrial: trialConsume.guestTrial,
+              },
+              401,
+            );
+          }
+        }
+
         if (!cachedDeck || dependencies.quotaReservation !== undefined) {
           let quotaResult = await quotaReservation(
             rateLimitKey,
@@ -452,6 +504,27 @@ export function createIngestionHandler(
           clientQuota = quotaResult?.quota ? toClientQuota(quotaResult.quota) : undefined;
 
           if (!quotaResult.allowed) {
+            if (
+              quotaResult.reason === "GUEST_TRIAL_EXHAUSTED" ||
+              quotaResult.reason === "AUTH_REQUIRED"
+            ) {
+              return json(
+                {
+                  ok: false,
+                  requestId,
+                  error: {
+                    code: "AUTH_REQUIRED",
+                    message: GUEST_TRIAL_EXHAUSTED_MESSAGE,
+                  },
+                  guestTrial: {
+                    maxDecks: GUEST_TRIAL_MAX_DECKS,
+                    decksUsed: GUEST_TRIAL_MAX_DECKS,
+                    remainingDecks: 0,
+                  },
+                },
+                401,
+              );
+            }
             return json(
               {
                 ok: false,
@@ -489,6 +562,27 @@ export function createIngestionHandler(
               );
               clientQuota = quotaResult?.quota ? toClientQuota(quotaResult.quota) : clientQuota;
               if (!quotaResult.allowed) {
+                if (
+                  quotaResult.reason === "GUEST_TRIAL_EXHAUSTED" ||
+                  quotaResult.reason === "AUTH_REQUIRED"
+                ) {
+                  return json(
+                    {
+                      ok: false,
+                      requestId,
+                      error: {
+                        code: "AUTH_REQUIRED",
+                        message: GUEST_TRIAL_EXHAUSTED_MESSAGE,
+                      },
+                      guestTrial: {
+                        maxDecks: GUEST_TRIAL_MAX_DECKS,
+                        decksUsed: GUEST_TRIAL_MAX_DECKS,
+                        remainingDecks: 0,
+                      },
+                    },
+                    401,
+                  );
+                }
                 return json(
                   {
                     ok: false,
@@ -620,6 +714,16 @@ export function createIngestionHandler(
             }
           }
 
+          if (auth.authenticated && !isQuotaTestBypass) {
+            try {
+              await markGuestTrialUsedForIp(clientIp, billingRegion);
+            } catch {
+              // ignore guest-IP marker errors
+            }
+          }
+
+          const exposeQuota = Boolean(clientQuota && (auth.authenticated || auth.devMode));
+
           return json({
             ok: true,
             requestId,
@@ -629,7 +733,16 @@ export function createIngestionHandler(
             document,
             cached: true,
             ...(sanitizedStudyMetadata ? { studyMetadata: sanitizedStudyMetadata } : {}),
-            ...(clientQuota ? { quota: clientQuota } : {}),
+            ...(exposeQuota ? { quota: clientQuota } : {}),
+            ...(!auth.authenticated
+              ? {
+                  guestTrial: {
+                    maxDecks: GUEST_TRIAL_MAX_DECKS,
+                    decksUsed: GUEST_TRIAL_MAX_DECKS,
+                    remainingDecks: 0,
+                  },
+                }
+              : {}),
             ...cachedResult,
           });
         }
@@ -718,7 +831,17 @@ export function createIngestionHandler(
             costUsd: actualCostUsd,
           },
         });
+
+        if (auth.authenticated) {
+          try {
+            await markGuestTrialUsedForIp(clientIp, billingRegion);
+          } catch {
+            // ignore guest-IP marker errors
+          }
+        }
       }
+
+      const exposeQuota = Boolean(clientQuota && (auth.authenticated || auth.devMode));
 
       return json({
         ok: true,
@@ -727,7 +850,16 @@ export function createIngestionHandler(
         authenticated: auth.authenticated,
         tier: auth.tier,
         document,
-        ...(clientQuota ? { quota: clientQuota } : {}),
+        ...(exposeQuota ? { quota: clientQuota } : {}),
+        ...(!auth.authenticated
+          ? {
+              guestTrial: {
+                maxDecks: GUEST_TRIAL_MAX_DECKS,
+                decksUsed: GUEST_TRIAL_MAX_DECKS,
+                remainingDecks: 0,
+              },
+            }
+          : {}),
         ...result,
       });
     } catch (error) {

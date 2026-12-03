@@ -276,4 +276,75 @@ describe("DELETE /api/auth/account", () => {
       { tags: { route: "api/auth/account" } }
     );
   });
+
+  it("succeeds when user_runs table is missing from schema cache (PGRST205)", async () => {
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce({
+      authenticated: true,
+      user: { id: "user_missing_runs", email: "missingruns@example.com" } as any,
+      token: "test-token",
+      tier: "contender",
+      tierExpiresAt: null,
+    });
+
+    mockDeleteRunsEq.mockResolvedValueOnce({
+      error: {
+        code: "PGRST205",
+        message: "Could not find the table 'public.user_runs' in the schema cache",
+        details: null,
+        hint: null,
+      },
+    });
+
+    const request = new Request("http://localhost:3000/api/auth/account", {
+      method: "DELETE",
+    });
+
+    const response = await DELETE(request);
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      ok: true,
+      message: "Account and associated data deleted successfully.",
+    });
+    expect(mockDeleteProfilesEq).toHaveBeenCalledWith("id", "user_missing_runs");
+    expect(mockAdminDeleteUser).toHaveBeenCalledWith("user_missing_runs");
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("normalizes non-Error PostgREST failures on user_runs into Error for Sentry and returns 500", async () => {
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce({
+      authenticated: true,
+      user: { id: "user_runs_fk_err", email: "runserr@example.com" } as any,
+      token: "test-token",
+      tier: "contender",
+      tierExpiresAt: null,
+    });
+
+    mockDeleteRunsEq.mockResolvedValueOnce({
+      error: {
+        code: "23503",
+        message: "violates foreign key constraint",
+      },
+    });
+
+    const request = new Request("http://localhost:3000/api/auth/account", {
+      method: "DELETE",
+    });
+
+    const response = await DELETE(request);
+    const body = await response.json();
+
+    expect(response.status).toBe(500);
+    expect(body).toEqual({
+      ok: false,
+      error: "Failed to delete account. Please try again later.",
+    });
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    const [capturedErr, captureContext] = vi.mocked(Sentry.captureException).mock.calls[0];
+    expect(capturedErr).toBeInstanceOf(Error);
+    expect((capturedErr as Error).message).toContain("violates foreign key constraint");
+    expect((capturedErr as Error).message).toContain("23503");
+    expect(captureContext).toEqual({ tags: { route: "api/auth/account" } });
+  });
 });

@@ -137,7 +137,7 @@ export function UserProfileButton({
   variant?: "topbar" | "sidebar" | "default";
 }) {
   const { user, openAuthModal } = useAuth();
-  const { tier: userTier, tierExpiresAt, hoursRemaining, quotaState } = useUserTier();
+  const { tier: userTier, tierExpiresAt, hoursRemaining, quotaState, guestTrial } = useUserTier();
   const { t, language } = useLanguage();
   const isVi = language === "vi";
 
@@ -243,39 +243,41 @@ export function UserProfileButton({
               )}
             </>
           ) : (
-            <>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginTop: "0.2rem" }}>
-                <span
-                  style={{
-                    fontSize: "0.6875rem",
-                    background: "rgba(100, 116, 139, 0.12)",
-                    color: "#475569",
-                    fontWeight: 700,
-                    padding: "0.1rem 0.35rem",
-                    borderRadius: "4px",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {t.auth.guestBadge}
-                </span>
-                <QuotaStatusBadges quota={quotaSummary} isVi={isVi} windowHours={primaryWindowHours} />
-              </div>
-              {quotaSummary.resetCountdown && (
-                <div
-                  style={{
-                    fontSize: "0.6875rem",
-                    color: "#5a654f",
-                    marginTop: "0.15rem",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.2rem",
-                  }}
-                >
-                  <Clock size={10} />
-                  <span>{quotaSummary.resetCountdown}</span>
-                </div>
-              )}
-            </>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginTop: "0.2rem" }}>
+              <span
+                style={{
+                  fontSize: "0.6875rem",
+                  background: "rgba(100, 116, 139, 0.12)",
+                  color: "#475569",
+                  fontWeight: 700,
+                  padding: "0.1rem 0.35rem",
+                  borderRadius: "4px",
+                  textTransform: "uppercase",
+                }}
+              >
+                {t.auth.guestBadge}
+              </span>
+              <span
+                style={{
+                  fontSize: "0.6875rem",
+                  background:
+                    guestTrial && guestTrial.remainingDecks === 0
+                      ? "rgba(184, 56, 17, 0.12)"
+                      : "rgba(100, 116, 139, 0.1)",
+                  color:
+                    guestTrial && guestTrial.remainingDecks === 0
+                      ? "#8a270b"
+                      : "#475569",
+                  fontWeight: 600,
+                  padding: "0.1rem 0.35rem",
+                  borderRadius: "4px",
+                }}
+              >
+                {guestTrial && guestTrial.remainingDecks === 0
+                  ? t.auth.signInTab
+                  : t.auth.guestTrialTag}
+              </span>
+            </div>
           )}
         </div>
       </button>
@@ -374,7 +376,6 @@ export function UserProfileButton({
         <>
           <LogIn size={14} style={{ color: "#b83811" }} />
           <span>{t.auth.signInTab}</span>
-          <QuotaStatusBadges quota={quotaSummary} isVi={isVi} windowHours={primaryWindowHours} />
         </>
       )}
     </Button>

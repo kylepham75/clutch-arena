@@ -15,6 +15,7 @@ import {
   rollbackDeckQuotaReservation,
   getRollingQuotaSnapshot,
   getUserQuotaLedger,
+  markGuestTrialUsedForIp,
   saveUserQuotaLedger,
   setSharedDeckCache,
   toClientQuota,
@@ -96,7 +97,7 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
       expect(json.error.code).toBe("ORIGIN_NOT_ALLOWED");
     });
 
-    it("returns 72h rolling quota & contender limits for unauthenticated guests without exposing raw USD", async () => {
+    it("returns 1-deck guestTrial status and null rolling quota for unauthenticated guests without exposing raw USD", async () => {
       const guestIp = "198.51.100.88";
       const req = new Request("http://localhost:3000/api/quota", {
         method: "GET",
@@ -115,26 +116,46 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
       expect(json).toEqual({
         ok: true,
         authenticated: false,
-        tier: "contender",
-        quota: {
-          remainingPct: 100,
-          usedPct: 0,
-          resetsAt: expect.any(String),
-          windowHours: 72,
-          bottleneckScope: "window",
-          mode: "full",
-          weeklyRemainingPct: 100,
-          weeklyUsedPct: 0,
-          weeklyResetsAt: expect.any(String),
-          weeklyWindowHours: 720,
+        tier: "guest",
+        quota: null,
+        guestTrial: {
+          maxDecks: 1,
+          decksUsed: 0,
+          remainingDecks: 1,
         },
         limits: {
-          canUseNotes: true,
+          canUseNotes: false,
           canExportPdf: false,
           maxQuestionsPerRun: 5,
           maxFilesPerUpload: 1,
-          freeRegenerationsPerDeck: 1,
+          freeRegenerationsPerDeck: 0,
         },
+      });
+      assertNoRawUsdExposure(json);
+    });
+
+    it("reports remainingDecks: 0 after 1 guest deck or after markGuestTrialUsedForIp", async () => {
+      const guestIp = "198.51.100.99";
+      await markGuestTrialUsedForIp(guestIp, "VN");
+
+      const req = new Request("http://localhost:3000/api/quota", {
+        method: "GET",
+        headers: {
+          origin: "http://localhost:3000",
+          "x-vercel-forwarded-for": guestIp,
+          "x-vercel-ip-country": "VN",
+        },
+      });
+
+      const res = await GET(req);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.authenticated).toBe(false);
+      expect(json.quota).toBeNull();
+      expect(json.guestTrial).toEqual({
+        maxDecks: 1,
+        decksUsed: 1,
+        remainingDecks: 0,
       });
       assertNoRawUsdExposure(json);
     });

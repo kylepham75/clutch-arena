@@ -4,8 +4,13 @@ import { createIngestionHandler, SHARED_CACHE_PIPELINE_VERSION } from "@/lib/ing
 import { IngestionError } from "@/lib/ingestion/errors";
 import { REQUEST_TIMEOUT_MS } from "@/lib/ingestion/limits";
 import {
+  checkAndReserveDeckQuota,
+  getSharedDeckCache,
+  recordDeckGenerationCogs,
   resetQuotaLedgersForTests,
+  rollbackDeckQuotaReservation,
   saveUserQuotaLedger,
+  setSharedDeckCache,
   toClientQuota,
   type RollingQuotaSnapshot,
 } from "@/lib/rate-limit";
@@ -1294,5 +1299,166 @@ describe("ingestion HTTP handler", () => {
     expect(body.error.message).not.toContain("Daily upload limit reached");
     expect(body.quota).toEqual(toClientQuota(burstSnapshot));
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("allows unauthenticated guest 1 quiz deck total and blocks 2nd uncached or cached deck with 401 AUTH_REQUIRED", async () => {
+    const generate = vi.fn().mockResolvedValue(result);
+    const verifyAuth = vi.fn().mockResolvedValue({
+      authenticated: false as const,
+      isGuest: true as const,
+      tier: "guest" as const,
+      devMode: false,
+    });
+
+    const handler = createIngestionHandler({
+      generate,
+      checkConfiguration: () => {},
+      verifyAuth,
+      getDeckCache: getSharedDeckCache,
+      setDeckCache: setSharedDeckCache,
+      quotaReservation: checkAndReserveDeckQuota,
+      recordCogs: recordDeckGenerationCogs,
+      rollbackQuota: rollbackDeckQuotaReservation,
+    });
+
+    const guestHeaders = { "x-vercel-forwarded-for": "198.51.100.21" };
+
+    // 1st deck succeeds and returns guestTrial exhausted (0 remaining) with no rolling quota object
+    const first = await handler(
+      upload(
+        { operation: "generate", questionCount: 5, focus: "Elasticity", language: "en" },
+        new File([studyText], "guest-1.txt"),
+        guestHeaders,
+      ),
+    );
+    const firstBody = await first.json();
+    expect(first.status).toBe(200);
+    expect(firstBody.ok).toBe(true);
+    expect(firstBody.quota).toBeUndefined();
+    expect(firstBody.guestTrial).toEqual({
+      maxDecks: 1,
+      decksUsed: 1,
+      remainingDecks: 0,
+    });
+
+    // 2nd deck (even identical file that would hit shared cache) is rejected with 401 AUTH_REQUIRED
+    const secondCached = await handler(
+      upload(
+        { operation: "generate", questionCount: 5, focus: "Elasticity", language: "en" },
+        new File([studyText], "guest-1.txt"),
+        guestHeaders,
+      ),
+    );
+    const secondBody = await secondCached.json();
+    expect(secondCached.status).toBe(401);
+    expect(secondBody.ok).toBe(false);
+    expect(secondBody.error.code).toBe("AUTH_REQUIRED");
+    expect(secondBody.guestTrial).toEqual({
+      maxDecks: 1,
+      decksUsed: 1,
+      remainingDecks: 0,
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores guest 1-deck trial slot via rollback when upstream generation fails", async () => {
+    const generate = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Transient upstream failure"))
+      .mockResolvedValueOnce(result);
+    const verifyAuth = vi.fn().mockResolvedValue({
+      authenticated: false as const,
+      isGuest: true as const,
+      tier: "guest" as const,
+      devMode: false,
+    });
+
+    const handler = createIngestionHandler({
+      generate,
+      checkConfiguration: () => {},
+      verifyAuth,
+      getDeckCache: getSharedDeckCache,
+      setDeckCache: setSharedDeckCache,
+      quotaReservation: checkAndReserveDeckQuota,
+      recordCogs: recordDeckGenerationCogs,
+      rollbackQuota: rollbackDeckQuotaReservation,
+    });
+
+    const guestHeaders = { "x-vercel-forwarded-for": "198.51.100.22" };
+
+    const failed = await handler(
+      upload(
+        { operation: "generate", questionCount: 5 },
+        new File([studyText], "retry.txt"),
+        guestHeaders,
+      ),
+    );
+    expect(failed.status).toBe(500);
+
+    const retried = await handler(
+      upload(
+        { operation: "generate", questionCount: 5 },
+        new File([studyText], "retry.txt"),
+        guestHeaders,
+      ),
+    );
+    expect(retried.status).toBe(200);
+  });
+
+  it("prevents sign-out double-dipping by marking the IP guest trial used after authenticated generation", async () => {
+    const generate = vi.fn().mockResolvedValue(result);
+    const sharedIpHeaders = { "x-vercel-forwarded-for": "198.51.100.23" };
+
+    const authHandler = createIngestionHandler({
+      generate,
+      checkConfiguration: () => {},
+      verifyAuth: vi.fn().mockResolvedValue({
+        authenticated: true as const,
+        user: { id: "signed-in-user-1", email: "user@example.com" } as any,
+        tier: "contender" as const,
+        tierExpiresAt: null,
+      }),
+      getDeckCache: getSharedDeckCache,
+      setDeckCache: setSharedDeckCache,
+      quotaReservation: checkAndReserveDeckQuota,
+      recordCogs: recordDeckGenerationCogs,
+      rollbackQuota: rollbackDeckQuotaReservation,
+    });
+
+    const authedRes = await authHandler(
+      upload(
+        { operation: "generate", questionCount: 5 },
+        new File([studyText], "authed.txt"),
+        sharedIpHeaders,
+      ),
+    );
+    expect(authedRes.status).toBe(200);
+
+    const guestHandler = createIngestionHandler({
+      generate,
+      checkConfiguration: () => {},
+      verifyAuth: vi.fn().mockResolvedValue({
+        authenticated: false as const,
+        isGuest: true as const,
+        tier: "guest" as const,
+        devMode: false,
+      }),
+      getDeckCache: getSharedDeckCache,
+      setDeckCache: setSharedDeckCache,
+      quotaReservation: checkAndReserveDeckQuota,
+      recordCogs: recordDeckGenerationCogs,
+      rollbackQuota: rollbackDeckQuotaReservation,
+    });
+
+    const signedOutRes = await guestHandler(
+      upload(
+        { operation: "generate", questionCount: 5 },
+        new File([studyText], "signed-out.txt"),
+        sharedIpHeaders,
+      ),
+    );
+    const signedOutBody = await signedOutRes.json();
+    expect(signedOutRes.status).toBe(401);
+    expect(signedOutBody.error.code).toBe("AUTH_REQUIRED");
   });
 });

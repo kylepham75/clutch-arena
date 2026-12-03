@@ -56,7 +56,7 @@ export function CoachPanel({
   backToQuizLabel?: string;
 }) {
   const { language, t } = useLanguage();
-  const { session } = useAuth();
+  const { user, session, openAuthModal } = useAuth();
   const { tier, quotaState, refreshQuota, updateQuotaFromResponse } = useUserTier();
   const isVi = language === "vi";
   const returnLabel = backToQuizLabel || t.coach.backToQuiz;
@@ -149,12 +149,16 @@ export function CoachPanel({
 
   useEffect(() => {
     if (!parsedError) return;
+    if (parsedError.code === "AUTH_REQUIRED") {
+      openAuthModal("auth_required");
+      return;
+    }
     if (parsedError.quota) {
       updateQuotaFromResponse(parsedError.quota);
     } else if (parsedError.code && QUOTA_EXHAUSTION_CODES.has(parsedError.code)) {
       void refreshQuota();
     }
-  }, [parsedError, updateQuotaFromResponse, refreshQuota]);
+  }, [parsedError, updateQuotaFromResponse, refreshQuota, openAuthModal]);
 
   const isQuotaExhaustedError = Boolean(
     parsedError &&
@@ -177,6 +181,10 @@ export function CoachPanel({
   const handleSend = (text?: string, focus?: CoachFocus) => {
     const content = (text || inputVal).trim();
     if (!content || !document || isStreaming) return;
+    if (!user) {
+      openAuthModal("auth_required");
+      return;
+    }
     setInputVal("");
 
     const currentFocus = focus ?? activeFocus ?? undefined;
@@ -251,7 +259,7 @@ export function CoachPanel({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-end">
-            {quotaState && (
+            {user && quotaState && (
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
                   quotaState.remainingPct <= 10
@@ -422,6 +430,15 @@ export function CoachPanel({
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
             <div className="flex-1 space-y-2">
               <p>{parsedError.message}</p>
+              {parsedError.code === "AUTH_REQUIRED" && (
+                <Button
+                  size="sm"
+                  className="btn-primary text-xs"
+                  onClick={() => openAuthModal("auth_required")}
+                >
+                  <span>{t.coach.signInCta}</span>
+                </Button>
+              )}
               {isQuotaExhaustedError && (
                 <div className="flex flex-wrap items-center gap-2">
                   {errorResetCountdown && (
@@ -487,28 +504,41 @@ export function CoachPanel({
       )}
 
       {/* Input area */}
-      <footer className="coach-input-bar">
-        <textarea
-          value={inputVal}
-          onChange={(e) => setInputVal(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={t.coach.placeholder}
-          aria-label={t.coach.placeholder}
-          rows={1}
-          maxLength={2000}
-          className="coach-textarea"
-          disabled={isStreaming}
-        />
-        <Button
-          size="sm"
-          className="btn-primary"
-          onClick={() => handleSend()}
-          disabled={!inputVal.trim() || isStreaming}
-          aria-label={t.coach.send}
-        >
-          <Send size={14} />
-        </Button>
-      </footer>
+      {!user ? (
+        <footer className="coach-input-bar flex items-center justify-between gap-3">
+          <span className="text-xs text-stone-600">{t.coach.signInRequired}</span>
+          <Button
+            size="sm"
+            className="btn-primary shrink-0"
+            onClick={() => openAuthModal("auth_required")}
+          >
+            <span>{t.coach.signInCta}</span>
+          </Button>
+        </footer>
+      ) : (
+        <footer className="coach-input-bar">
+          <textarea
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={t.coach.placeholder}
+            aria-label={t.coach.placeholder}
+            rows={1}
+            maxLength={2000}
+            className="coach-textarea"
+            disabled={isStreaming}
+          />
+          <Button
+            size="sm"
+            className="btn-primary"
+            onClick={() => handleSend()}
+            disabled={!inputVal.trim() || isStreaming}
+            aria-label={t.coach.send}
+          >
+            <Send size={14} />
+          </Button>
+        </footer>
+      )}
     </section>
   );
 }

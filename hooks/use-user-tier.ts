@@ -30,6 +30,14 @@ export type ClientQuotaMode =
 export type QuotaStatusTone = "healthy" | "caution" | "critical";
 
 export const QUOTA_UPDATED_EVENT = "clutch:quota-updated";
+export const QUOTA_CLEARED_EVENT = "clutch:quota-cleared";
+export const GUEST_TRIAL_UPDATED_EVENT = "clutch:guest-trial-updated";
+
+export interface GuestTrialState {
+  maxDecks: number;
+  decksUsed: number;
+  remainingDecks: number;
+}
 
 export interface ClientQuotaSummary {
   remainingPct: number;
@@ -59,6 +67,7 @@ export interface UserTierHook {
   referrals: ReferralState;
   unlockedRemixRuns: number;
   quotaState: QuotaState | null;
+  guestTrial: GuestTrialState | null;
   isLoadingQuota: boolean;
   setTier: (tier: UserTier, expiresAt?: string | null) => void;
   awardReferral: (reason: "arena_4_player" | "pack_imports_3") => void;
@@ -66,6 +75,7 @@ export interface UserTierHook {
   refreshTier: () => Promise<UserTier>;
   refreshQuota: () => Promise<ClientQuotaSummary | null>;
   updateQuotaFromResponse: (quota: ClientQuotaSummary | null | undefined) => void;
+  updateGuestTrialFromResponse: (trial: GuestTrialState | null | undefined) => void;
 }
 
 export interface ProfileQuotaSummary {
@@ -110,8 +120,34 @@ function isSameQuota(
   );
 }
 
+export function isValidGuestTrial(trial: unknown): trial is GuestTrialState {
+  if (!trial || typeof trial !== "object") return false;
+  const candidate = trial as Partial<GuestTrialState>;
+  return (
+    typeof candidate.maxDecks === "number" &&
+    Number.isFinite(candidate.maxDecks) &&
+    typeof candidate.decksUsed === "number" &&
+    Number.isFinite(candidate.decksUsed) &&
+    typeof candidate.remainingDecks === "number" &&
+    Number.isFinite(candidate.remainingDecks)
+  );
+}
+
+function isSameGuestTrial(
+  a: GuestTrialState | null,
+  b: GuestTrialState | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.maxDecks === b.maxDecks &&
+    a.decksUsed === b.decksUsed &&
+    a.remainingDecks === b.remainingDecks
+  );
+}
+
 /**
- * Broadcasts an updated rolling quota snapshot across mounted hook instances.
+ * Broadcasts an updated rolling quota snapshot (or clears it when null) across mounted hook instances.
  */
 export function broadcastQuotaUpdate(
   quota: ClientQuotaSummary | null | undefined,
@@ -119,11 +155,29 @@ export function broadcastQuotaUpdate(
   if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
     return;
   }
+  if (quota === null) {
+    window.dispatchEvent(new CustomEvent(QUOTA_CLEARED_EVENT));
+    return;
+  }
   if (!isValidClientQuota(quota)) {
     return;
   }
   window.dispatchEvent(
     new CustomEvent<ClientQuotaSummary>(QUOTA_UPDATED_EVENT, { detail: quota }),
+  );
+}
+
+export function broadcastGuestTrialUpdate(
+  trial: GuestTrialState | null | undefined,
+): void {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
+    return;
+  }
+  if (!isValidGuestTrial(trial)) {
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent<GuestTrialState>(GUEST_TRIAL_UPDATED_EVENT, { detail: trial }),
   );
 }
 
@@ -333,6 +387,7 @@ export function useUserTier(): UserTierHook {
   const [tier, setTierState] = useState<UserTier>("contender");
   const [tierExpiresAt, setTierExpiresAt] = useState<string | null>(null);
   const [quotaState, setQuotaState] = useState<QuotaState | null>(null);
+  const [guestTrial, setGuestTrial] = useState<GuestTrialState | null>(null);
   const [isLoadingQuota, setIsLoadingQuota] = useState<boolean>(false);
   const [referrals, setReferralsState] = useState<ReferralState>({
     unlockedRemixRuns: 0,
@@ -387,13 +442,27 @@ export function useUserTier(): UserTierHook {
       }
 
       const data = await res.json().catch(() => null);
-      if (!data?.ok || !isValidClientQuota(data.quota)) {
+      if (!data?.ok) {
+        return null;
+      }
+
+      if (!data.authenticated || !isValidClientQuota(data.quota)) {
+        const nextTrial = isValidGuestTrial(data.guestTrial) ? data.guestTrial : null;
+        if (isMountedRef.current) {
+          setQuotaState(null);
+          setGuestTrial((prev) => (isSameGuestTrial(prev, nextTrial) ? prev : nextTrial));
+        }
+        broadcastQuotaUpdate(null);
+        if (nextTrial) {
+          broadcastGuestTrialUpdate(nextTrial);
+        }
         return null;
       }
 
       const nextQuota = data.quota;
       if (isMountedRef.current) {
         setQuotaState((prev) => (isSameQuota(prev, nextQuota) ? prev : nextQuota));
+        setGuestTrial(null);
       }
       broadcastQuotaUpdate(nextQuota);
       return nextQuota;
@@ -415,6 +484,19 @@ export function useUserTier(): UserTierHook {
         setQuotaState((prev) => (isSameQuota(prev, quota) ? prev : quota));
       }
       broadcastQuotaUpdate(quota);
+    },
+    [],
+  );
+
+  const updateGuestTrialFromResponse = useCallback(
+    (trial: GuestTrialState | null | undefined): void => {
+      if (!isValidGuestTrial(trial)) {
+        return;
+      }
+      if (isMountedRef.current) {
+        setGuestTrial((prev) => (isSameGuestTrial(prev, trial) ? prev : trial));
+      }
+      broadcastGuestTrialUpdate(trial);
     },
     [],
   );
@@ -467,11 +549,25 @@ export function useUserTier(): UserTierHook {
       setQuotaState((prev) => (isSameQuota(prev, incoming) ? prev : incoming));
     };
 
+    const handleQuotaCleared = () => {
+      if (!isMountedRef.current) return;
+      setQuotaState(null);
+    };
+
+    const handleGuestTrialUpdated = (e: Event) => {
+      const custom = e as CustomEvent<GuestTrialState>;
+      if (!isMountedRef.current || !isValidGuestTrial(custom.detail)) return;
+      const incoming = custom.detail;
+      setGuestTrial((prev) => (isSameGuestTrial(prev, incoming) ? prev : incoming));
+    };
+
     const hasWindow = typeof window !== "undefined";
     if (hasWindow && typeof window.addEventListener === "function") {
       window.addEventListener("clutch:tier_updated", handleTierUpdated);
       window.addEventListener("clutch:referrals_updated", handleReferralsUpdated);
       window.addEventListener(QUOTA_UPDATED_EVENT, handleQuotaUpdated);
+      window.addEventListener(QUOTA_CLEARED_EVENT, handleQuotaCleared);
+      window.addEventListener(GUEST_TRIAL_UPDATED_EVENT, handleGuestTrialUpdated);
     }
 
     // Listen to Supabase auth events (e.g. mobile login after laptop purchase)
@@ -490,7 +586,9 @@ export function useUserTier(): UserTierHook {
           if (isMountedRef.current) {
             setTierState("contender");
             setTierExpiresAt(null);
+            setQuotaState(null);
           }
+          broadcastQuotaUpdate(null);
           void refreshQuota();
         }
       });
@@ -503,6 +601,8 @@ export function useUserTier(): UserTierHook {
         window.removeEventListener("clutch:tier_updated", handleTierUpdated);
         window.removeEventListener("clutch:referrals_updated", handleReferralsUpdated);
         window.removeEventListener(QUOTA_UPDATED_EVENT, handleQuotaUpdated);
+        window.removeEventListener(QUOTA_CLEARED_EVENT, handleQuotaCleared);
+        window.removeEventListener(GUEST_TRIAL_UPDATED_EVENT, handleGuestTrialUpdated);
       }
       if (authUnsubscribe) authUnsubscribe();
     };
@@ -555,6 +655,7 @@ export function useUserTier(): UserTierHook {
     referrals,
     unlockedRemixRuns: referrals.unlockedRemixRuns,
     quotaState,
+    guestTrial,
     isLoadingQuota,
     setTier,
     awardReferral,
@@ -562,5 +663,6 @@ export function useUserTier(): UserTierHook {
     refreshTier: syncFromCloud,
     refreshQuota,
     updateQuotaFromResponse,
+    updateGuestTrialFromResponse,
   };
 }

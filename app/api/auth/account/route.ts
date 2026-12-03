@@ -7,6 +7,39 @@ import { isAllowedOrigin } from "@/lib/utils";
 
 export const runtime = "nodejs";
 
+function isMissingRelationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { code?: unknown; message?: unknown };
+  const code = typeof record.code === "string" ? record.code.trim().toUpperCase() : "";
+  if (code === "PGRST205" || code === "42P01") {
+    return true;
+  }
+  const message = typeof record.message === "string" ? record.message : "";
+  return (
+    /could not find the table .* in the schema cache/i.test(message) ||
+    /relation .* does not exist/i.test(message)
+  );
+}
+
+function toSupabaseError(error: unknown, context: string): Error {
+  if (error instanceof Error) {
+    return error;
+  }
+  if (error && typeof error === "object") {
+    const record = error as { message?: unknown; code?: unknown };
+    const msg =
+      typeof record.message === "string" && record.message.trim().length > 0
+        ? record.message.trim()
+        : "Unknown Supabase error";
+    const codeSuffix =
+      typeof record.code === "string" && record.code.trim().length > 0
+        ? ` (${record.code.trim()})`
+        : "";
+    return new Error(`${context}: ${msg}${codeSuffix}`);
+  }
+  return new Error(`${context}: ${String(error)}`);
+}
+
 export async function DELETE(request: Request) {
   try {
     if (!isAllowedOrigin(request.headers.get("origin"), request)) {
@@ -63,19 +96,25 @@ export async function DELETE(request: Request) {
       .from("user_study_packs")
       .delete()
       .eq("user_id", userId);
-    if (packsError) throw packsError;
+    if (packsError) throw toSupabaseError(packsError, "Failed to delete user_study_packs");
 
     const { error: runsError } = await supabase
       .from("user_runs")
       .delete()
       .eq("user_id", userId);
-    if (runsError) throw runsError;
+    if (runsError) {
+      if (isMissingRelationError(runsError)) {
+        console.warn("[api/auth/account] user_runs table unavailable; skipping cleanup:", runsError);
+      } else {
+        throw toSupabaseError(runsError, "Failed to delete user_runs");
+      }
+    }
 
     const { error: profilesError } = await supabase
       .from("profiles")
       .delete()
       .eq("id", userId);
-    if (profilesError) throw profilesError;
+    if (profilesError) throw toSupabaseError(profilesError, "Failed to delete profiles");
 
     await invalidateUserQuotaLedgerCache(userId);
 
@@ -84,7 +123,7 @@ export async function DELETE(request: Request) {
       typeof supabase.auth?.admin?.deleteUser === "function"
     ) {
       const { error: adminError } = await supabase.auth.admin.deleteUser(userId);
-      if (adminError) throw adminError;
+      if (adminError) throw toSupabaseError(adminError, "Failed to delete auth user");
     }
 
     return NextResponse.json({

@@ -16,6 +16,7 @@ import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
 import {
   checkRateLimit,
   getClientIp,
+  markGuestTrialUsedForIp,
   computeContentHash,
   getSharedDeckCache,
   setSharedDeckCache,
@@ -601,6 +602,14 @@ export function createMultiIngestionHandler(
             }
           }
 
+          if (auth.authenticated && !isQuotaTestBypass) {
+            try {
+              await markGuestTrialUsedForIp(clientIp, billingRegion);
+            } catch {
+              // ignore guest-IP marker errors
+            }
+          }
+
           return json({
             ok: true,
             requestId,
@@ -698,6 +707,14 @@ export function createMultiIngestionHandler(
             costUsd: actualCostUsd,
           },
         });
+
+        if (auth.authenticated) {
+          try {
+            await markGuestTrialUsedForIp(clientIp, billingRegion);
+          } catch {
+            // ignore guest-IP marker errors
+          }
+        }
       }
 
       return json({

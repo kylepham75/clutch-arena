@@ -232,8 +232,8 @@ export function AuthDialog() {
       }
     >
       <div className="auth-dialog-body" style={{ display: "flex", flexDirection: "column", gap: "1.25rem", marginTop: "1rem" }}>
-        {/* Guest Limit Alert Banner */}
-        {!user && authModalReason === "guest_limit_reached" && (
+        {/* Guest Limit / Sign-In Required Alert Banner */}
+        {!user && (authModalReason === "guest_limit_reached" || authModalReason === "auth_required") && (
           <div
             style={{
               padding: "0.875rem 1rem",
@@ -250,10 +250,14 @@ export function AuthDialog() {
             <Zap size={18} style={{ color: "var(--primary, #e96943)", flexShrink: 0, marginTop: "2px" }} />
             <div>
               <strong style={{ display: "block", color: "var(--foreground, #292c28)", marginBottom: "0.15rem" }}>
-                {t.auth.guestLimitTitle}
+                {authModalReason === "guest_limit_reached"
+                  ? t.auth.guestLimitTitle
+                  : t.auth.signInRequiredTitle}
               </strong>
               <span style={{ color: "var(--foreground, #292c28)", opacity: 0.85 }}>
-                {t.auth.guestLimitDesc}
+                {authModalReason === "guest_limit_reached"
+                  ? t.auth.guestLimitDesc
+                  : t.auth.signInRequiredDesc}
               </span>
             </div>
           </div>

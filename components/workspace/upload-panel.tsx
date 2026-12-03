@@ -187,7 +187,7 @@ export function UploadPanel({
 }) {
   const { language: siteLang, t } = useLanguage();
   const { session, user, openAuthModal } = useAuth();
-  const { tier, limits, quotaState, refreshQuota, updateQuotaFromResponse } = useUserTier();
+  const { tier, limits, quotaState, guestTrial, refreshQuota, updateQuotaFromResponse, updateGuestTrialFromResponse } = useUserTier();
   const isVi = siteLang === "vi";
   const [pricingOpen, setPricingOpen] = useState(false);
   const [pricingReason, setPricingReason] = useState<string | null>(null);
@@ -328,12 +328,12 @@ export function UploadPanel({
 
     const op = overrideOperation || operation;
 
-    if (!user && op === "generate" && quotaState?.remainingPct === 0) {
+    if (!user && op === "generate" && guestTrial && guestTrial.remainingDecks <= 0) {
       openAuthModal("guest_limit_reached");
       setError({
         code: "AUTH_REQUIRED",
         message: t.upload.guestLimitError,
-        quota: quotaState,
+        quota: null,
       });
       return;
     }
@@ -449,22 +449,30 @@ export function UploadPanel({
         // Non-JSON response (e.g. Vercel 413 or 504 proxy page)
       }
 
-      if (data?.quota) {
+      if (user && data?.quota) {
         updateQuotaFromResponse(data.quota as ClientQuotaSummary);
-      } else if (op === "generate" && (res.ok || res.status === 429)) {
+      } else if (!user && data?.guestTrial) {
+        updateGuestTrialFromResponse(data.guestTrial);
+      } else if (op === "generate" && (res.ok || res.status === 429 || res.status === 401)) {
         void refreshQuota();
       }
 
       if (!res.ok || !data || !data.ok) {
-        if (!user && op === "generate" && res.status === 429) {
-          if (data?.quota) {
-            updateQuotaFromResponse(data.quota as ClientQuotaSummary);
+        if (
+          !user &&
+          op === "generate" &&
+          (res.status === 401 || res.status === 429 || data?.error?.code === "AUTH_REQUIRED")
+        ) {
+          if (data?.guestTrial) {
+            updateGuestTrialFromResponse(data.guestTrial);
+          } else {
+            void refreshQuota();
           }
           openAuthModal("guest_limit_reached");
           setError({
             code: "AUTH_REQUIRED",
             message: data?.error?.message || t.upload.guestLimitError,
-            quota: (data?.quota as ClientQuotaSummary | undefined) ?? null,
+            quota: null,
           });
           return;
         }
@@ -532,43 +540,67 @@ export function UploadPanel({
             <h2>{t.upload.title}</h2>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setPricingReason(null);
-            setPricingOpen(true);
-          }}
-          className={`text-xs font-semibold px-3 py-1 rounded-full border flex items-center gap-2 cursor-pointer ${
-            quotaState && quotaState.remainingPct <= 10
-              ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300 dark:border-red-700"
-              : quotaState && quotaState.remainingPct <= 30
+        {!user ? (
+          <button
+            type="button"
+            onClick={() =>
+              openAuthModal(
+                guestTrial && guestTrial.remainingDecks <= 0
+                  ? "guest_limit_reached"
+                  : "auth_required",
+              )
+            }
+            className={`text-xs font-semibold px-3 py-1 rounded-full border flex items-center gap-2 cursor-pointer ${
+              guestTrial && guestTrial.remainingDecks <= 0
                 ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700"
-                : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700"
-          }`}
-          title={quotaState ? formatQuotaPercentBadge(quotaState.remainingPct, isVi) : undefined}
-        >
-          {quotaState && (
-            <span className="w-8 h-1.5 rounded-full bg-black/10 overflow-hidden inline-block" aria-hidden="true">
-              <span
-                className={`block h-full rounded-full ${
-                  quotaState.remainingPct <= 10
-                    ? "bg-red-600"
-                    : quotaState.remainingPct <= 30
-                      ? "bg-amber-600"
-                      : "bg-emerald-600"
-                }`}
-                style={{ width: `${Math.max(0, Math.min(100, Math.round(quotaState.remainingPct)))}%` }}
-              />
+                : "bg-stone-100 text-stone-700 dark:bg-stone-900 dark:text-stone-300 border-stone-300 dark:border-stone-700"
+            }`}
+          >
+            <span>
+              {guestTrial && guestTrial.remainingDecks <= 0
+                ? t.upload.guestTrialUsedBadge
+                : t.upload.guestTrialAvailableBadge}
             </span>
-          )}
-          <span>
-            {quotaState
-              ? `${Math.max(0, Math.min(100, Math.round(quotaState.remainingPct)))}% AI (${limits.rollingQuota.primaryWindowHours}h) · ${limits.maxFilesPerUpload} ${isVi ? "tệp" : limits.maxFilesPerUpload === 1 ? "file" : "files"}`
-              : tier === "contender"
-                ? t.upload.contenderBadge
-                : `${tier.toUpperCase()}: ${t.upload.paidBadgeSuffix}`}
-          </span>
-        </button>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setPricingReason(null);
+              setPricingOpen(true);
+            }}
+            className={`text-xs font-semibold px-3 py-1 rounded-full border flex items-center gap-2 cursor-pointer ${
+              quotaState && quotaState.remainingPct <= 10
+                ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300 dark:border-red-700"
+                : quotaState && quotaState.remainingPct <= 30
+                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700"
+                  : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700"
+            }`}
+            title={quotaState ? formatQuotaPercentBadge(quotaState.remainingPct, isVi) : undefined}
+          >
+            {quotaState && (
+              <span className="w-8 h-1.5 rounded-full bg-black/10 overflow-hidden inline-block" aria-hidden="true">
+                <span
+                  className={`block h-full rounded-full ${
+                    quotaState.remainingPct <= 10
+                      ? "bg-red-600"
+                      : quotaState.remainingPct <= 30
+                        ? "bg-amber-600"
+                        : "bg-emerald-600"
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, Math.round(quotaState.remainingPct)))}%` }}
+                />
+              </span>
+            )}
+            <span>
+              {quotaState
+                ? `${Math.max(0, Math.min(100, Math.round(quotaState.remainingPct)))}% AI (${limits.rollingQuota.primaryWindowHours}h) · ${limits.maxFilesPerUpload} ${isVi ? "tệp" : limits.maxFilesPerUpload === 1 ? "file" : "files"}`
+                : tier === "contender"
+                  ? t.upload.contenderBadge
+                  : `${tier.toUpperCase()}: ${t.upload.paidBadgeSuffix}`}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Dropzone */}
@@ -812,6 +844,16 @@ export function UploadPanel({
                     </span>
                   </Button>
                 </div>
+              )}
+              {error.code === "AUTH_REQUIRED" && (
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="mt-2 text-xs"
+                  onClick={() => openAuthModal("guest_limit_reached")}
+                >
+                  {t.upload.signInFreeCta}
+                </Button>
               )}
               {error.code === "TIER_UPGRADE_REQUIRED" && (
                 <Button

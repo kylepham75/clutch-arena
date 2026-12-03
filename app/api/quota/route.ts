@@ -3,6 +3,7 @@ import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
 import { TIER_LIMITS } from "@/lib/pricing/tiers";
 import {
   getClientIp,
+  getGuestTrialStatus,
   getRollingQuotaSnapshot,
   toClientQuota,
   toUserTier,
@@ -27,7 +28,31 @@ export async function GET(request: Request) {
   const auth = await verifyAuthToken(request);
   const region = getAuthoritativeBillingRegion(request);
   const clientIp = getClientIp(request);
-  const actorKey = auth.authenticated ? `user:${auth.user.id}` : `ip:${clientIp}`;
+
+  if (!auth.authenticated) {
+    const limits = TIER_LIMITS.contender;
+    const guestTrial = await getGuestTrialStatus(clientIp, region);
+
+    return Response.json(
+      {
+        ok: true,
+        authenticated: false,
+        tier: "guest",
+        quota: null,
+        guestTrial,
+        limits: {
+          canUseNotes: false,
+          canExportPdf: false,
+          maxQuestionsPerRun: limits.maxQuestionsPerRun,
+          maxFilesPerUpload: limits.maxFilesPerUpload,
+          freeRegenerationsPerDeck: 0,
+        },
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const actorKey = `user:${auth.user.id}`;
   const userTier = toUserTier(auth.tier);
   const limits = TIER_LIMITS[userTier] ?? TIER_LIMITS.contender;
 
@@ -36,9 +61,10 @@ export async function GET(request: Request) {
   return Response.json(
     {
       ok: true,
-      authenticated: auth.authenticated,
+      authenticated: true,
       tier: userTier,
       quota: toClientQuota(snapshot),
+      guestTrial: null,
       limits: {
         canUseNotes: limits.canUseClutchNotes,
         canExportPdf: limits.canExportCheatSheet,

@@ -11,7 +11,6 @@ import {
   ArrowRight,
   RefreshCw,
   Clock,
-  BookOpen,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,10 +21,8 @@ import {
 import { formatQuotaResetCountdown } from "@/lib/pricing/tiers";
 import { useAuth } from "@/lib/auth/context";
 import { useLanguage } from "@/lib/i18n/context";
-import { BeforeAfterModal } from "./before-after-modal";
 import { NoteRenderer, notesToMarkdown } from "./note-renderer";
 import { PricingModal } from "@/components/pricing/pricing-modal";
-import { SAMPLE_CLUTCH_NOTE } from "@/lib/notes/sample-note";
 import { optimizeUploadFileIfNeeded } from "@/lib/ingestion/client-compress";
 import {
   extractSlidesInBrowser,
@@ -119,7 +116,6 @@ export function ClutchNotesPanel({
   const [progressStep, setProgressStep] = useState<string | null>(null);
 
   // Modals
-  const [beforeAfterOpen, setBeforeAfterOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
 
   const onDrop = useCallback(
@@ -551,20 +547,6 @@ export function ClutchNotesPanel({
     }
   };
 
-  const handleLoadSample = () => {
-    setNote(SAMPLE_CLUTCH_NOTE);
-    setCurrentSourceFile(null);
-    setNoteSources([]);
-    setError(null);
-    setQuotaExhausted(null);
-    setQuizError(null);
-    setWarnings([]);
-  };
-
-  const handleUpgradeFromModal = () => {
-    setPricingOpen(true);
-  };
-
   const quotaToneClasses =
     quotaSummary.statusTone === "healthy"
       ? "bg-[#edf5e8] border-[#cde0c3] text-[#2e6320]"
@@ -650,32 +632,45 @@ export function ClutchNotesPanel({
               {quotaSummary.tierLabel}
             </span>
           )}
-          <div
-            className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold ${quotaToneClasses}`}
-            title={`${quotaSummary.quotaLabel} (${limits.rollingQuota.primaryWindowHours}h)`}
-          >
-            <Zap size={13} />
-            <span className="w-8 h-1.5 rounded-full bg-black/10 overflow-hidden inline-block" aria-hidden="true">
-              <span
-                className={`block h-full rounded-full ${
-                  quotaSummary.statusTone === "healthy"
-                    ? "bg-[#2e6320]"
-                    : quotaSummary.statusTone === "caution"
-                      ? "bg-[#d97706]"
-                      : "bg-red-600"
-                }`}
-                style={{ width: `${quotaSummary.remainingPct}%` }}
-              />
-            </span>
-            <span>
-              {quotaSummary.remainingPct}% AI ({limits.rollingQuota.primaryWindowHours}h)
-            </span>
-          </div>
-          {quotaSummary.resetCountdown && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f7f8f4] border border-[#e2e6db] text-[11px] font-medium text-[#5a6452]">
-              <Clock size={12} className="text-[#b83811]" />
-              <span>{quotaSummary.resetCountdown}</span>
-            </span>
+          {user ? (
+            <>
+              <div
+                className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold ${quotaToneClasses}`}
+                title={`${quotaSummary.quotaLabel} (${limits.rollingQuota.primaryWindowHours}h)`}
+              >
+                <Zap size={13} />
+                <span className="w-8 h-1.5 rounded-full bg-black/10 overflow-hidden inline-block" aria-hidden="true">
+                  <span
+                    className={`block h-full rounded-full ${
+                      quotaSummary.statusTone === "healthy"
+                        ? "bg-[#2e6320]"
+                        : quotaSummary.statusTone === "caution"
+                          ? "bg-[#d97706]"
+                          : "bg-red-600"
+                    }`}
+                    style={{ width: `${quotaSummary.remainingPct}%` }}
+                  />
+                </span>
+                <span>
+                  {quotaSummary.remainingPct}% AI ({limits.rollingQuota.primaryWindowHours}h)
+                </span>
+              </div>
+              {quotaSummary.resetCountdown && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f7f8f4] border border-[#e2e6db] text-[11px] font-medium text-[#5a6452]">
+                  <Clock size={12} className="text-[#b83811]" />
+                  <span>{quotaSummary.resetCountdown}</span>
+                </span>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal("auth_required")}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3f5ee] border border-[#dce1d5] text-[#424c3a] text-xs font-semibold hover:bg-[#e8ece0] cursor-pointer"
+            >
+              <Zap size={12} className="text-[#b83811]" />
+              <span>{t.notes.signInFreeBadge}</span>
+            </button>
           )}
           {quotaSummary.isDegraded && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fffbeb] border border-[#fde68a] text-[11px] font-bold text-[#b45309]">
@@ -830,17 +825,7 @@ export function ClutchNotesPanel({
         )}
 
         {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-          <Button
-            variant="outline"
-            onClick={handleLoadSample}
-            disabled={loading}
-            className="w-full sm:w-auto border-[#dce1d5] bg-white hover:bg-[#f7f8f4] text-[#424c3a] text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-2xs"
-          >
-            <BookOpen size={14} className="text-[#e96b44]" />
-            <span>{t.notes.loadSampleBtn}</span>
-          </Button>
-
+        <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2">
           <Button
             onClick={handleGenerate}
             disabled={loading || !selectedFile}
@@ -856,30 +841,6 @@ export function ClutchNotesPanel({
           </Button>
         </div>
       </div>
-
-      {/* Before / After Preview Card CTA */}
-      <div className="bg-[#fafbf8] border border-[#e2e6db] rounded-2xl px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-2 text-center sm:text-left">
-          <span className="text-sm font-bold text-[#1f261b]">{t.notes.showcaseTitle}</span>
-          <span className="text-xs text-[#6e7766]">· {t.notes.showcaseDesc}</span>
-        </div>
-
-        <Button
-          onClick={() => setBeforeAfterOpen(true)}
-          className="w-full sm:w-auto px-4 py-2 bg-white hover:bg-[#f5f6f1] border border-[#d6dbcf] hover:border-[#c3cbb8] text-[#2c3525] text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-2xs shrink-0"
-        >
-          <span>{t.notes.showcaseBtn}</span>
-          <ArrowRight size={14} />
-        </Button>
-      </div>
-
-      {/* Before / After Modal */}
-      <BeforeAfterModal
-        open={beforeAfterOpen}
-        onClose={() => setBeforeAfterOpen(false)}
-        onUpgradeClick={handleUpgradeFromModal}
-        onLoadSampleClick={handleLoadSample}
-      />
 
       {/* Pricing / Upgrade Modal */}
       <PricingModal

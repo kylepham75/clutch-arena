@@ -9,6 +9,7 @@ import {
   withActorQuotaLock,
   resolveActorKey,
   getClientIp,
+  markGuestTrialUsedForIp,
   computeContentHash,
   computeFileSha256,
   getSharedDeckCache,
@@ -695,6 +696,11 @@ export async function POST(request: NextRequest) {
 
       const cachedFromStore = await getSharedDeckCache(cacheLookupKey);
       if (cachedFromStore?.clutchNote) {
+        try {
+          await markGuestTrialUsedForIp(getClientIp(request), billingRegion);
+        } catch {
+          // ignore guest-IP marker errors
+        }
         latestQuotaSummary = toClientQuota(
           await getRollingQuotaSnapshot(userIdentifier, effectiveTier, billingRegion),
         );
@@ -723,6 +729,11 @@ export async function POST(request: NextRequest) {
       );
 
       if (quotaResult.cachedDeck?.clutchNote) {
+        try {
+          await markGuestTrialUsedForIp(getClientIp(request), billingRegion);
+        } catch {
+          // ignore guest-IP marker errors
+        }
         latestQuotaSummary = toClientQuota(
           quotaResult.quota ??
             (await getRollingQuotaSnapshot(userIdentifier, effectiveTier, billingRegion)),
@@ -838,6 +849,12 @@ export async function POST(request: NextRequest) {
       );
       quotaReserved = false;
       latestQuotaSummary = toClientQuota(cogsRecord.quota);
+
+      try {
+        await markGuestTrialUsedForIp(getClientIp(request), billingRegion);
+      } catch {
+        // ignore guest-IP marker errors
+      }
 
       if (validFileSha256) {
         await setSharedDeckCache({
