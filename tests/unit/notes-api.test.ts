@@ -68,6 +68,7 @@ const mockNote: ClutchNote = {
 describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-key");
     resetQuotaLedgersForTests();
   });
 
@@ -1425,8 +1426,8 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
 
     describe("2. v2 Model Routing Specifications", () => {
       it("pins extractor and critic to DeepSeek V4.1 Flash", () => {
-        expect(NOTES_EXTRACTOR_SLUG).toBe("deepseek/deepseek-v4.1-flash-1017");
-        expect(NOTES_CRITIC_SLUG).toBe("deepseek/deepseek-v4.1-flash-1017");
+        expect(NOTES_EXTRACTOR_SLUG).toBe("deepseek/deepseek-v4.1-flash-1214");
+        expect(NOTES_CRITIC_SLUG).toBe("deepseek/deepseek-v4.1-flash-1214");
         expect(resolveNotesCompilerSlug("extractor")).toBe(NOTES_EXTRACTOR_SLUG);
         expect(resolveNotesCompilerSlug("critic")).toBe(NOTES_CRITIC_SLUG);
       });
@@ -1438,8 +1439,8 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
         expect(resolveNotesCompilerSlug("writer")).toBe(NOTES_WRITER_SLUG);
       });
 
-      it("escalates writer and planner to Gemini 2.5 Flash on attempt 1, bounded to max 1 attempt", () => {
-        expect(NOTES_ESCALATION_SLUG).toBe("google/gemini-2.5-flash");
+      it("escalates writer and planner to GPT-5 Nano on attempt 1, bounded to max 1 attempt", () => {
+        expect(NOTES_ESCALATION_SLUG).toBe("openai/gpt-5-nano");
         expect(NOTES_MAX_ESCALATION_ATTEMPTS).toBe(1);
 
         // Writer escalation
@@ -1480,16 +1481,16 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
 
       it("returns bundle with extractor, critic, planner, writer, escalationSlug, and maxEscalationAttempts", () => {
         const defaultBundle = getNotesV2RoutingBundle();
-        expect(defaultBundle.extractor.slug).toBe("deepseek/deepseek-v4.1-flash-1017");
-        expect(defaultBundle.critic.slug).toBe("deepseek/deepseek-v4.1-flash-1017");
+        expect(defaultBundle.extractor.slug).toBe("deepseek/deepseek-v4.1-flash-1214");
+        expect(defaultBundle.critic.slug).toBe("deepseek/deepseek-v4.1-flash-1214");
         expect(defaultBundle.planner.slug).toBe("anthropic/claude-haiku-5.5");
         expect(defaultBundle.writer.slug).toBe("anthropic/claude-haiku-5.5");
         expect(defaultBundle.writer.escalated).toBe(false);
-        expect(defaultBundle.escalationSlug).toBe("google/gemini-2.5-flash");
+        expect(defaultBundle.escalationSlug).toBe("openai/gpt-5-nano");
         expect(defaultBundle.maxEscalationAttempts).toBe(1);
 
         const escalatedBundle = getNotesV2RoutingBundle({ escalateWriter: true });
-        expect(escalatedBundle.writer.slug).toBe("google/gemini-2.5-flash");
+        expect(escalatedBundle.writer.slug).toBe("openai/gpt-5-nano");
         expect(escalatedBundle.writer.escalated).toBe(true);
 
         const boundedBundle = getNotesV2RoutingBundle({
@@ -1498,6 +1499,42 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
         });
         expect(boundedBundle.writer.slug).toBe("anthropic/claude-haiku-5.5");
         expect(boundedBundle.writer.escalated).toBe(false);
+      });
+
+      it("passes full v2 routing bundle (extractorModel, plannerModel, modelOverride, verifierModel, escalationModel) into generateClutchNote on POST", async () => {
+        vi.mocked(generateClutchNote).mockResolvedValueOnce(mockNote);
+
+        const req = new NextRequest("http://localhost:3000/api/notes/generate", {
+          method: "POST",
+          headers: {
+            "x-test-tier": "pro",
+            "x-test-user-id": "user-v2-routing-bundle",
+            origin: "http://localhost:3000",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            fileName: "Routing_Bundle.pptx",
+            sources: [
+              {
+                id: "slide-1",
+                label: "Slide 1",
+                text: "WACC = (E/V)*Re + (D/V)*Rd*(1-Tc).",
+              },
+            ],
+          }),
+        });
+
+        const res = await POST(req);
+        expect(res.status).toBe(200);
+        expect(vi.mocked(generateClutchNote)).toHaveBeenCalledTimes(1);
+
+        const callArgs = vi.mocked(generateClutchNote).mock.calls[0][0];
+        expect(callArgs.useCompilerV2).toBe(true);
+        expect((callArgs.extractorModel as any)?.modelId).toBe(NOTES_EXTRACTOR_SLUG);
+        expect((callArgs.plannerModel as any)?.modelId).toBe(NOTES_PLANNER_SLUG);
+        expect((callArgs.modelOverride as any)?.modelId).toBe(NOTES_WRITER_SLUG);
+        expect((callArgs.verifierModel as any)?.modelId).toBe(NOTES_CRITIC_SLUG);
+        expect((callArgs.escalationModel as any)?.modelId).toBe(NOTES_ESCALATION_SLUG);
       });
     });
 

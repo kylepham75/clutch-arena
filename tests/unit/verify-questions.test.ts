@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { LanguageModel } from "ai";
+import { APICallError, type LanguageModel } from "ai";
 
 vi.mock("server-only", () => ({}));
 
@@ -31,6 +31,7 @@ vi.mock("ai", async (importOriginal) => {
 });
 
 import {
+  BLIND_VERIFIER_SYSTEM_PROMPT,
   blindVerificationBatchSchema,
   CONCEPT_VARIANT_ID_SUFFIX,
   filterBlindVerifiedQuestions,
@@ -40,6 +41,13 @@ import {
   verifyQuestionsBlindly,
   type VerifiableQuestionInput,
 } from "@/lib/ai/verify-questions";
+import { EPHEMERAL_CACHE_PROVIDER_OPTIONS } from "@/lib/ai/provider";
+import {
+  CIRCUIT_BREAKER_FAILURE_THRESHOLD,
+  isSlugCircuitOpen,
+  recordSlugFailure,
+  resetCircuitBreakerForTests,
+} from "@/lib/ai/resilience";
 import { generateQuestions } from "@/lib/ai/generate-questions";
 import {
   ingestionOptionsSchema,
@@ -123,6 +131,7 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
   beforeEach(() => {
     generateObjectMock.mockReset();
     applyFinanceSolverSpy.mockClear();
+    resetCircuitBreakerForTests();
   });
 
   describe("stripAnswerKeyForBlindSolve", () => {
@@ -212,16 +221,35 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
       const callArgs = generateObjectMock.mock.calls[0][0];
 
       expect(callArgs.temperature).toBe(0.0);
-      expect(callArgs.prompt).not.toContain("correctIndex");
-      expect(callArgs.prompt).not.toContain("explanation");
-      expect(callArgs.prompt).not.toContain(
+      expect(callArgs.prompt).toBeUndefined();
+      expect(callArgs.messages).toHaveLength(2);
+      expect(callArgs.messages[0]).toEqual({
+        role: "system",
+        content: BLIND_VERIFIER_SYSTEM_PROMPT,
+        providerOptions: EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+      });
+      expect(callArgs.messages[0].providerOptions.openrouter.cacheControl.type).toBe(
+        "ephemeral",
+      );
+      expect(callArgs.messages[1].role).toBe("user");
+      expect(callArgs.messages[1].content).toContain("q-1");
+      expect(callArgs.messages[1].content).toContain(
+        "Maximize shareholder wealth",
+      );
+
+      const serializedMessages = JSON.stringify(callArgs.messages);
+      expect(serializedMessages).not.toContain("correctIndex");
+      expect(serializedMessages).not.toContain("explanation");
+      expect(serializedMessages).not.toContain(
         "Corporate finance theory states that the primary goal",
       );
-      expect(callArgs.prompt).not.toContain(
+      expect(serializedMessages).not.toContain(
         "The goal of financial management is to maximize the current value per share.",
       );
-      expect(callArgs.prompt).not.toContain("Slide 4: Shareholder wealth maximization");
-      expect(callArgs.prompt).not.toContain("SecretAnswerHint");
+      expect(serializedMessages).not.toContain(
+        "Slide 4: Shareholder wealth maximization",
+      );
+      expect(serializedMessages).not.toContain("SecretAnswerHint");
     });
   });
 
@@ -357,8 +385,14 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
       expect(generateObjectMock).toHaveBeenCalledTimes(2);
       expect(generateObjectMock.mock.calls[0][0].model).toBe(primaryModel);
       expect(generateObjectMock.mock.calls[0][0].temperature).toBe(0.0);
+      expect(generateObjectMock.mock.calls[0][0].messages[0].providerOptions).toEqual(
+        EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+      );
       expect(generateObjectMock.mock.calls[1][0].model).toBe(fallbackModel);
       expect(generateObjectMock.mock.calls[1][0].temperature).toBe(0.0);
+      expect(generateObjectMock.mock.calls[1][0].messages[0].providerOptions).toEqual(
+        EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+      );
 
       expect(result.verifiedIds).toEqual(["q-1"]);
       expect(result.droppedIds).toEqual([]);
@@ -389,6 +423,123 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
       ).rejects.toThrow(/cannot be in the same model family/i);
 
       expect(generateObjectMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries once on the same verifier slug for a retryable 429 error and succeeds without falling over", async () => {
+      const primaryModel = {
+        modelId: "anthropic/claude-sonnet-5.5",
+      } as unknown as LanguageModel;
+      const fallbackModel = {
+        modelId: "openai/gpt-6.1-terra",
+      } as unknown as LanguageModel;
+
+      generateObjectMock
+        .mockRejectedValueOnce(
+          new APICallError({
+            message: "429 Too Many Requests",
+            url: "https://openrouter.ai/api/v1/chat/completions",
+            requestBodyValues: {},
+            statusCode: 429,
+            responseBody: "rate_limited",
+            isRetryable: true,
+          }),
+        )
+        .mockResolvedValueOnce({
+          object: {
+            verdicts: [
+              {
+                id: "q-1",
+                selectedIndex: 1,
+                isAmbiguous: false,
+                confidence: "high",
+                reason: "Option B is standard.",
+              },
+              {
+                id: getConceptVariantBlindId("q-1"),
+                selectedIndex: 0,
+                isAmbiguous: false,
+                confidence: "high",
+                reason: "Option A aligns with shareholder wealth.",
+              },
+            ],
+          },
+          usage: { inputTokens: 110, outputTokens: 42, totalTokens: 152 },
+        });
+
+      const result = await verifyQuestionsBlindly([SAMPLE_QUESTIONS[0]], {
+        generatorSlug: "google/gemini-3.6-flash",
+        verifierSlug: "anthropic/claude-sonnet-5.5",
+        fallbackVerifierSlug: "openai/gpt-6.1-terra",
+        verifierModel: primaryModel,
+        fallbackVerifierModel: fallbackModel,
+        allowFallbacks: true,
+      });
+
+      expect(generateObjectMock).toHaveBeenCalledTimes(2);
+      expect(generateObjectMock.mock.calls[0][0].model).toBe(primaryModel);
+      expect(generateObjectMock.mock.calls[1][0].model).toBe(primaryModel);
+      expect(generateObjectMock.mock.calls[0][0].maxRetries).toBe(0);
+      expect(result.verifiedIds).toEqual(["q-1"]);
+      expect(await isSlugCircuitOpen("anthropic/claude-sonnet-5.5")).toBe(false);
+    });
+
+    it("skips straight to cross-family fallback verifier when primary verifier circuit breaker is open and allowFallbacks is true", async () => {
+      const primaryModel = {
+        modelId: "anthropic/claude-sonnet-5.5",
+      } as unknown as LanguageModel;
+      const fallbackModel = {
+        modelId: "openai/gpt-6.1-terra",
+      } as unknown as LanguageModel;
+
+      for (let i = 0; i < CIRCUIT_BREAKER_FAILURE_THRESHOLD; i++) {
+        await recordSlugFailure(
+          "anthropic/claude-sonnet-5.5",
+          new Error("Primary verifier 503"),
+        );
+      }
+      expect(await isSlugCircuitOpen("anthropic/claude-sonnet-5.5")).toBe(true);
+
+      generateObjectMock.mockResolvedValueOnce({
+        object: {
+          verdicts: [
+            {
+              id: "q-1",
+              selectedIndex: 1,
+              isAmbiguous: false,
+              confidence: "high",
+              reason: "Option B is standard.",
+            },
+            {
+              id: getConceptVariantBlindId("q-1"),
+              selectedIndex: 0,
+              isAmbiguous: false,
+              confidence: "high",
+              reason: "Option A aligns with shareholder wealth.",
+            },
+          ],
+        },
+        providerMetadata: {
+          openrouter: {
+            model: "openai/gpt-6.1-terra-2026",
+            cost: 0.0015,
+          },
+        },
+        usage: { inputTokens: 100, outputTokens: 40, totalTokens: 140 },
+      });
+
+      const result = await verifyQuestionsBlindly([SAMPLE_QUESTIONS[0]], {
+        generatorSlug: "google/gemini-3.6-flash",
+        verifierSlug: "anthropic/claude-sonnet-5.5",
+        fallbackVerifierSlug: "openai/gpt-6.1-terra",
+        verifierModel: primaryModel,
+        fallbackVerifierModel: fallbackModel,
+        allowFallbacks: true,
+      });
+
+      expect(generateObjectMock).toHaveBeenCalledTimes(1);
+      expect(generateObjectMock.mock.calls[0][0].model).toBe(fallbackModel);
+      expect(result.verifiedIds).toEqual(["q-1"]);
+      expect(result.servedVerifierModel).toBe("openai/gpt-6.1-terra-2026");
     });
   });
 

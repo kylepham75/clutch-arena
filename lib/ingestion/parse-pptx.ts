@@ -105,12 +105,6 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
     process.env.OPEN_ROUTER_KEY
   )?.trim();
 
-  const geminiApiKey = (
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY
-  )?.trim();
-
   const hasOpenRouter = Boolean(
     openRouterApiKey &&
       openRouterApiKey !== "your-openrouter-key-here" &&
@@ -119,15 +113,7 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
       openRouterApiKey.length > 10,
   );
 
-  const hasGemini = Boolean(
-    geminiApiKey &&
-      geminiApiKey !== "your-gemini-key-here" &&
-      geminiApiKey !== "your-api-key-here" &&
-      !geminiApiKey.includes("placeholder") &&
-      geminiApiKey.length > 10,
-  );
-
-  if (!hasOpenRouter && !hasGemini) {
+  if (!hasOpenRouter) {
     return [];
   }
 
@@ -161,6 +147,7 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
   try {
     const { generateObject } = await import("ai");
     const { z } = await import("zod");
+    const { getVisionModel } = await import("@/lib/ai/provider");
 
     const schema = z.object({
       equations: z.array(
@@ -179,96 +166,34 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
       ),
     });
 
-    // 1. Primary: OpenRouter (pinned vision model: google/gemini-2.5-flash-lite)
-    if (hasOpenRouter) {
-      try {
-        const { createOpenRouter } = await import("@openrouter/ai-sdk-provider");
-        const openrouter = createOpenRouter({ apiKey: openRouterApiKey! });
-        const modelSlug =
-          process.env.OPENROUTER_VISION_MODEL?.trim() || "google/gemini-2.5-flash-lite";
-
-        const response = await generateObject({
-          model: openrouter(modelSlug),
-          temperature: 0,
-          abortSignal: signal,
-          schema,
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "text", text: promptText },
-                { type: "image", image: imageBytes, mediaType: mimeType },
-              ],
-            },
+    const response = await generateObject({
+      model: getVisionModel(),
+      temperature: 0,
+      abortSignal: signal,
+      schema,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: promptText },
+            { type: "image", image: imageBytes, mediaType: mimeType },
           ],
-          providerOptions: {
-            openrouter: {
-              provider: {
-                data_collection: "deny",
-              },
-            },
-          },
-        });
+        },
+      ],
+    });
 
-        const items = response.object?.equations || [];
-        return items
-          .map((item) => ({
-            latex: item.latex.trim(),
-            raw: (item.raw || item.latex).trim(),
-            confidence: Math.max(0, Math.min(1, item.confidence)),
-          }))
-          .filter((eq) => eq.latex.length > 0 && eq.confidence > 0);
-      } catch (openRouterErr) {
-        console.warn(
-          "[parsePptx:vision] OpenRouter equation OCR failed, checking direct Gemini fallback:",
-          openRouterErr,
-        );
-        if (!hasGemini) {
-          return [];
-        }
-      }
-    }
-
-    // 2. Fallback: Direct Google Gemini SDK
-    if (hasGemini) {
-      const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
-      const modelId =
-        process.env.GEMINI_VISION_MODEL?.trim() ||
-        process.env.NOTES_AI_MODEL?.trim() ||
-        "gemini-2.5-flash";
-
-      const google = createGoogleGenerativeAI({ apiKey: geminiApiKey! });
-
-      const response = await generateObject({
-        model: google(modelId),
-        temperature: 0,
-        abortSignal: signal,
-        schema,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: promptText },
-              { type: "image", image: imageBytes, mediaType: mimeType },
-            ],
-          },
-        ],
-      });
-
-      const items = response.object?.equations || [];
-      return items
-        .map((item) => ({
-          latex: item.latex.trim(),
-          raw: (item.raw || item.latex).trim(),
-          confidence: Math.max(0, Math.min(1, item.confidence)),
-        }))
-        .filter((eq) => eq.latex.length > 0 && eq.confidence > 0);
-    }
-  } catch {
+    const items = response.object?.equations || [];
+    return items
+      .map((item) => ({
+        latex: item.latex.trim(),
+        raw: (item.raw || item.latex).trim(),
+        confidence: Math.max(0, Math.min(1, item.confidence)),
+      }))
+      .filter((eq) => eq.latex.length > 0 && eq.confidence > 0);
+  } catch (openRouterErr) {
+    console.warn("[parsePptx:vision] OpenRouter equation OCR failed:", openRouterErr);
     return [];
   }
-
-  return [];
 };
 
 export async function parsePptx(

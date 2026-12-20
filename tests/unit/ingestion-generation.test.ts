@@ -1,7 +1,39 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { z } from "zod";
 import { APICallError, type LanguageModel } from "ai";
+
+const { openRouterModelOverride } = vi.hoisted(() => ({
+  openRouterModelOverride: {
+    current: null as ((slug: string) => LanguageModel | null) | null,
+  },
+}));
+
+vi.mock("@/lib/ai/provider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/provider")>();
+  return {
+    ...actual,
+    getOpenRouterModel: vi.fn(
+      (
+        slug: string,
+        ...rest: [Parameters<typeof actual.getOpenRouterModel>[1]?]
+      ) => {
+        const override = openRouterModelOverride.current?.(slug);
+        if (override) {
+          return override;
+        }
+        return actual.getOpenRouterModel(slug, ...rest);
+      },
+    ),
+  };
+});
+
+import {
+  CIRCUIT_BREAKER_FAILURE_THRESHOLD,
+  isSlugCircuitOpen,
+  recordSlugFailure,
+  resetCircuitBreakerForTests,
+} from "@/lib/ai/resilience";
 import {
   generateQuestions,
   validateGeneratedStudy,
@@ -17,6 +49,10 @@ import {
   shuffleQuestionOptions,
   mergeAndDeduplicateBatches,
   compressSourcesForSonnetCascade,
+  distillSourcesWithHaiku,
+  haikuDistillationSchema,
+  buildBudgetedPromptForModel,
+  buildQuizCandidateFallbacks,
   MAX_QUESTIONS_PER_BATCH,
   MCQ_GENERATION_TEMPERATURE,
   MCQ_GENERATION_TOP_P,
@@ -26,7 +62,12 @@ import { ingestionSystemPrompt } from "@/lib/ai/prompts";
 import {
   getGenerationModel,
   assertSonnetInputTokenGuard,
+  DEFAULT_GENERATOR_SLUG,
+  DEFAULT_VERIFIER_SLUG,
+  NOTES_FALLBACK_SLUG,
+  PRIORITY_GENERATOR_SLUG,
   SONNET_MAX_INPUT_TOKENS,
+  estimateModelCostUsd,
 } from "@/lib/ai/provider";
 import { solveFinanceSpec } from "@/lib/math/finance-solver";
 import {
@@ -80,7 +121,14 @@ const modelFor = (raw: unknown) =>
       throw new Error("Streaming is not used by ingestion");
     },
   }) satisfies TestModel;
-afterEach(() => vi.unstubAllEnvs());
+beforeEach(() => {
+  resetCircuitBreakerForTests();
+  openRouterModelOverride.current = null;
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  openRouterModelOverride.current = null;
+});
 
 describe("structured generation", () => {
   it("runs the real SDK schema pipeline with a mocked model, produces a playable pack and source references", async () => {
@@ -1881,6 +1929,924 @@ describe("structured generation", () => {
         "Tài liệu không có sẵn câu hỏi trắc nghiệm nguyên văn; hệ thống đã tự động chuyển sang chế độ Biến thể khái niệm.",
       ),
     ).toBe(true);
+  });
+
+  it("budgets oversized Sonnet sources before building prompt so JSON stays valid and emits a warning", async () => {
+    // 1. Direct unit check on buildBudgetedPromptForModel with a 40K-char source block (> 8,000 tokens)
+    const oversizedSources: SourceBlock[] = [
+      {
+        id: "slide-big-1",
+        label: "Slide 1",
+        text:
+          "Net present value equals the present value of expected cash inflows minus initial investment. " +
+          "Discounted cash flow valuation methodology applies to capital budgeting decisions. ".repeat(480),
+      },
+    ];
+    const directDoc: ParsedDocument = {
+      fileName: "oversized_sonnet.txt",
+      format: "txt",
+      sources: oversizedSources,
+      characterCount: oversizedSources[0].text.length,
+      pageCount: 1,
+      warnings: [],
+    };
+    const directResult = buildBudgetedPromptForModel(
+      directDoc,
+      oversizedSources,
+      ingestionOptionsSchema.parse({ questionCount: 2, tier: "pro" }),
+      "anthropic/claude-sonnet-5.5",
+      SONNET_MAX_INPUT_TOKENS,
+    );
+    expect(directResult.wasTrimmed).toBe(true);
+    const directParsed = JSON.parse(directResult.prompt);
+    expect(Array.isArray(directParsed.sourceBlocks)).toBe(true);
+    expect(Math.ceil(directResult.prompt.length / 4)).toBeLessThanOrEqual(
+      SONNET_MAX_INPUT_TOKENS,
+    );
+
+    // 2. End-to-end check: prompt remains valid JSON and emits a warning when budgeted & short
+    let capturedUserText = "";
+    const sonnetModel: TestModel = {
+      specificationVersion: "v2" as const,
+      provider: "anthropic",
+      modelId: "anthropic/claude-sonnet-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async (options) => {
+        const userMsg = options.prompt.find((m) => m.role === "user");
+        capturedUserText =
+          userMsg && Array.isArray(userMsg.content)
+            ? userMsg.content
+                .filter((c): c is { type: "text"; text: string } => c.type === "text")
+                .map((c) => c.text)
+                .join("")
+            : "";
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                title: "Corporate Finance Budgeted Deck",
+                sourceKind: "lecture",
+                questions: [
+                  {
+                    id: "budget-q1",
+                    question: "What does NPV measure in capital budgeting?",
+                    options: [
+                      "Present value of cash inflows minus initial investment",
+                      "Total undiscounted cash inflows",
+                      "Accounting net income divided by assets",
+                      "Internal rate of return times tax rate",
+                    ],
+                    correctIndex: 0,
+                    explanation: "NPV equals present value of future cash flows minus initial outlay.",
+                    conceptVariant: {
+                      question: "When should a firm accept an independent project under the NPV rule?",
+                      options: [
+                        "When NPV is greater than zero",
+                        "When NPV is negative",
+                        "When payback exceeds project life",
+                        "When accounting return is zero",
+                      ],
+                      correctIndex: 0,
+                      explanation: "Positive NPV projects increase shareholder wealth.",
+                    },
+                  },
+                ],
+                annotations: [
+                  {
+                    questionId: "budget-q1",
+                    sourceId: "slide-1",
+                    excerpt:
+                      "Net present value equals the present value of expected cash inflows minus initial investment.",
+                    topic: "NPV",
+                    chapter: "Chapter 5",
+                    rule: "Accept projects with NPV > 0.",
+                  },
+                ],
+                warnings: [],
+              }),
+            },
+          ],
+          finishReason: "stop",
+          usage: { inputTokens: 500, outputTokens: 200, totalTokens: 700 },
+          warnings: [],
+        };
+      }),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    };
+
+    const bigFocus = "Capital budgeting NPV valuation ".repeat(1_050).trim(); // ~33,600 chars forces > 8,000 tokens
+    const bigDoc: ParsedDocument = {
+      fileName: "big_sonnet_deck.txt",
+      format: "txt",
+      sources: [
+        {
+          id: "slide-1",
+          label: "Slide 1",
+          text:
+            "Net present value equals the present value of expected cash inflows minus initial investment. " +
+            "Additional background discussion on discounting future cash flows. ".repeat(180),
+        },
+        {
+          id: "slide-2",
+          label: "Slide 2",
+          text:
+            "Internal rate of return is the discount rate that sets NPV equal to zero. " +
+            "Comparative sensitivity analysis across multiple hurdle rates. ".repeat(180),
+        },
+      ],
+      characterCount: 25_000,
+      pageCount: 2,
+      warnings: [],
+    };
+
+    const res = await generateQuestions(
+      bigDoc,
+      ingestionOptionsSchema.parse({
+        questionCount: 3,
+        tier: "pro",
+        focus: bigFocus.slice(0, 300),
+      }),
+      new AbortController().signal,
+      sonnetModel,
+      false,
+    );
+
+    expect(sonnetModel.doGenerate).toHaveBeenCalledTimes(1);
+    // Prompt must still parse as valid JSON (never sliced mid-string)
+    const parsed = JSON.parse(capturedUserText);
+    expect(Array.isArray(parsed.sourceBlocks)).toBe(true);
+    expect(res.pack.questions.length).toBeGreaterThanOrEqual(1);
+    expect(res.pack.questions.length).toBeLessThan(3);
+    expect(res.warnings.length).toBeGreaterThan(0);
+  });
+
+  // ==========================================================================
+  // Paid-Tier-Only Haiku Stage-1 Distiller -> Sonnet Stage-2 Cascade Tests
+  // ==========================================================================
+
+  it("calls injected Haiku distiller on paid Sonnet batches (> 3,200 chars), preserves sourceId/label/verbatim anchors, and adds distiller tokens & costUsd", async () => {
+    const largeSlides: SourceBlock[] = [
+      {
+        id: "slide-1",
+        label: "Slide 1",
+        text:
+          "Free cash flow to firm represents the operating cash flow available to all capital providers after meeting capital expenditure requirements.\n" +
+          "FCFF = EBIT * (1 - T) + D&A - CapEx - Delta NWC = $18,500,000 in Year 1.\n" +
+          "Detailed background: " +
+          "Capital budgeting decisions require estimating incremental cash flows rather than accounting profits. ".repeat(
+            18,
+          ),
+      },
+      {
+        id: "slide-2",
+        label: "Slide 2",
+        text:
+          "Depreciation tax shield provides a valuable non-cash tax deduction that increases incremental project cash flows.\n" +
+          "Depreciation Tax Shield = Depreciation * Tax Rate = $5,000,000 * 0.21 = $1,050,000.\n" +
+          "Detailed background: " +
+          "MACRS depreciation allows accelerated write-offs compared to straight-line depreciation methods. ".repeat(
+            18,
+          ),
+      },
+    ];
+    const totalChars = largeSlides.reduce((sum, s) => sum + s.text.length, 0);
+    expect(totalChars).toBeGreaterThan(3_200);
+
+    const distillerModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async () => ({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              distilledSources: [
+                {
+                  sourceId: "slide-1",
+                  verbatimAnchors: [
+                    "Free cash flow to firm represents the operating cash flow available to all capital providers",
+                  ],
+                  formulas: [
+                    "FCFF = EBIT * (1 - T) + D&A - CapEx - Delta NWC = $18,500,000 in Year 1.",
+                  ],
+                  keyFacts: [
+                    "FCFF is cash flow available to all capital providers after CapEx.",
+                  ],
+                },
+                {
+                  sourceId: "slide-2",
+                  verbatimAnchors: [
+                    "Depreciation tax shield provides a valuable non-cash tax deduction that increases incremental project cash flows.",
+                  ],
+                  formulas: [
+                    "Depreciation Tax Shield = Depreciation * Tax Rate = $5,000,000 * 0.21 = $1,050,000.",
+                  ],
+                  keyFacts: [
+                    "Depreciation saves cash taxes equal to Depreciation * Tax Rate.",
+                  ],
+                },
+              ],
+            }),
+          },
+        ],
+        finishReason: "stop",
+        usage: { inputTokens: 800, outputTokens: 150, totalTokens: 950 },
+        providerMetadata: {
+          openrouter: {
+            model: "anthropic/claude-haiku-5.5",
+            usage: { cost: 0.0012 },
+          },
+        },
+        warnings: [],
+      })),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    } satisfies TestModel;
+
+    let capturedSonnetPromptText = "";
+    const sonnetModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "anthropic/claude-sonnet-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async (opts) => {
+        const userMsg = opts.prompt.find((m) => m.role === "user");
+        capturedSonnetPromptText =
+          userMsg && Array.isArray(userMsg.content)
+            ? userMsg.content
+                .filter((c): c is { type: "text"; text: string } => c.type === "text")
+                .map((c) => c.text)
+                .join("")
+            : "";
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                title: "Cash Flows & Tax Shields",
+                sourceKind: "lecture",
+                questions: [
+                  {
+                    id: "distill-q1",
+                    question:
+                      "What is the depreciation tax shield when depreciation is $5,000,000 and the tax rate is 21%?",
+                    options: [
+                      "$1,050,000",
+                      "$5,000,000",
+                      "$3,950,000",
+                      "$210,000",
+                    ],
+                    correctIndex: 0,
+                    explanation:
+                      "Depreciation tax shield equals depreciation multiplied by the tax rate.",
+                    conceptVariant: {
+                      question:
+                        "Why does depreciation increase free cash flow despite being a non-cash expense?",
+                      options: [
+                        "It reduces taxable income and saves cash taxes",
+                        "It directly generates operating revenue",
+                        "It eliminates capital expenditures",
+                        "It increases interest expense",
+                      ],
+                      correctIndex: 0,
+                      explanation:
+                        "Tax deductibility of depreciation lowers cash taxes paid.",
+                    },
+                  },
+                ],
+                annotations: [
+                  {
+                    questionId: "distill-q1",
+                    sourceId: "slide-2",
+                    excerpt:
+                      "Depreciation tax shield provides a valuable non-cash tax deduction that increases incremental project cash flows.",
+                    topic: "Tax Shield",
+                    chapter: "Chapter 8",
+                    rule: "Depreciation Tax Shield = Depreciation * Tax Rate",
+                  },
+                ],
+                warnings: [],
+              }),
+            },
+          ],
+          finishReason: "stop",
+          usage: { inputTokens: 400, outputTokens: 200, totalTokens: 600 },
+          providerMetadata: {
+            openrouter: {
+              model: "anthropic/claude-sonnet-5.5",
+              usage: { cost: 0.025 },
+            },
+          },
+          warnings: [],
+        };
+      }),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    } satisfies TestModel;
+
+    const largeDoc: ParsedDocument = {
+      fileName: "capital_budgeting.pdf",
+      format: "pdf",
+      sources: largeSlides,
+      characterCount: totalChars,
+      pageCount: 2,
+      warnings: [],
+    };
+
+    const result = await generateQuestions(
+      largeDoc,
+      ingestionOptionsSchema.parse({ questionCount: 1, tier: "pro" }),
+      new AbortController().signal,
+      sonnetModel,
+      false,
+    );
+    expect(result.pack.questions).toHaveLength(1);
+
+    // Run again with explicit distillerModel injected on options
+    sonnetModel.doGenerate.mockClear();
+    const cascadedResult = await generateQuestions(
+      largeDoc,
+      {
+        ...ingestionOptionsSchema.parse({ questionCount: 1, tier: "pro" }),
+        distillerModel,
+      },
+      new AbortController().signal,
+      sonnetModel,
+      false,
+    );
+
+    expect(distillerModel.doGenerate).toHaveBeenCalledTimes(1);
+    const distillerCallArgs = distillerModel.doGenerate.mock.calls[0][0];
+    expect(distillerCallArgs.temperature).toBe(0);
+
+    expect(sonnetModel.doGenerate).toHaveBeenCalledTimes(1);
+    const parsedPrompt = JSON.parse(capturedSonnetPromptText);
+    expect(parsedPrompt.sourceBlocks).toHaveLength(2);
+    expect(parsedPrompt.sourceBlocks[0].id).toBe("slide-1");
+    expect(parsedPrompt.sourceBlocks[0].label).toBe("Slide 1");
+    expect(parsedPrompt.sourceBlocks[0].text).toContain(
+      "Free cash flow to firm represents the operating cash flow available to all capital providers",
+    );
+    expect(parsedPrompt.sourceBlocks[1].id).toBe("slide-2");
+    expect(parsedPrompt.sourceBlocks[1].label).toBe("Slide 2");
+    expect(parsedPrompt.sourceBlocks[1].text).toContain(
+      "Depreciation tax shield provides a valuable non-cash tax deduction",
+    );
+
+    expect(cascadedResult.pack.questions).toHaveLength(1);
+    expect(cascadedResult.usage.inputTokens).toBe(1200);
+    expect(cascadedResult.usage.outputTokens).toBe(350);
+    expect(cascadedResult.usage.totalTokens).toBe(1550);
+    expect(cascadedResult.costUsd).toBeCloseTo(0.0262, 6);
+  });
+
+  it("never invokes distillerModel on free tier (contender / Haiku) even for large batches (> 3,200 chars)", async () => {
+    const largeSlides: SourceBlock[] = [
+      {
+        id: "slide-1",
+        label: "Slide 1",
+        text:
+          "Demand is elastic when the absolute price elasticity exceeds one. " +
+          "Additional lecture explanation about elasticity curves and consumer responsiveness. ".repeat(
+            50,
+          ),
+      },
+    ];
+    const totalChars = largeSlides[0].text.length;
+    expect(totalChars).toBeGreaterThan(3_200);
+
+    const distillerModel = modelFor({ distilledSources: [] });
+    const haikuModel: TestModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async () => ({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ...output(),
+              annotations: [
+                {
+                  questionId: "elasticity",
+                  sourceId: "slide-1",
+                  excerpt:
+                    "Demand is elastic when the absolute price elasticity exceeds one.",
+                  topic: "Elasticity",
+                  chapter: "Chapter 4",
+                  rule: "Absolute elasticity > 1 means elastic demand.",
+                },
+              ],
+            }),
+          },
+        ],
+        finishReason: "stop",
+        usage: { inputTokens: 300, outputTokens: 200, totalTokens: 500 },
+        warnings: [],
+      })),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    };
+
+    const largeDoc: ParsedDocument = {
+      fileName: "elasticity_free.pdf",
+      format: "pdf",
+      sources: largeSlides,
+      characterCount: totalChars,
+      pageCount: 1,
+      warnings: [],
+    };
+
+    const res = await generateQuestions(
+      largeDoc,
+      {
+        ...ingestionOptionsSchema.parse({ questionCount: 1, tier: "contender" }),
+        distillerModel,
+      },
+      new AbortController().signal,
+      haikuModel,
+      false,
+    );
+
+    expect(distillerModel.doGenerate).not.toHaveBeenCalled();
+    expect(haikuModel.doGenerate).toHaveBeenCalledTimes(1);
+    expect(res.pack.questions).toHaveLength(1);
+  });
+
+  it("falls back cleanly to compressSourcesForSonnetCascade when distiller throws and still produces valid questions", async () => {
+    const largeSlides: SourceBlock[] = [
+      {
+        id: "slide-1",
+        label: "Slide 1",
+        text:
+          "Depreciation tax shield provides a valuable non-cash tax deduction that increases incremental project cash flows.\n" +
+          "Depreciation Tax Shield = Depreciation * Tax Rate = $5,000,000 * 0.21 = $1,050,000.\n" +
+          "Detailed background: " +
+          "Capital budgeting decisions evaluate incremental after-tax project cash flows over time. ".repeat(
+            45,
+          ),
+      },
+    ];
+    const totalChars = largeSlides[0].text.length;
+    expect(totalChars).toBeGreaterThan(3_200);
+
+    const failingDistiller: TestModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async () => {
+        throw new Error("Simulated distiller upstream failure");
+      }),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    } satisfies TestModel;
+
+    let capturedSonnetPromptText = "";
+    const sonnetModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "anthropic/claude-sonnet-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async (opts) => {
+        const userMsg = opts.prompt.find((m) => m.role === "user");
+        capturedSonnetPromptText =
+          userMsg && Array.isArray(userMsg.content)
+            ? userMsg.content
+                .filter((c): c is { type: "text"; text: string } => c.type === "text")
+                .map((c) => c.text)
+                .join("")
+            : "";
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                title: "Tax Shield Fallback",
+                sourceKind: "lecture",
+                questions: [
+                  {
+                    id: "fallback-q1",
+                    question:
+                      "What is the depreciation tax shield for $5,000,000 depreciation at a 21% tax rate?",
+                    options: [
+                      "$1,050,000",
+                      "$5,000,000",
+                      "$3,950,000",
+                      "$210,000",
+                    ],
+                    correctIndex: 0,
+                    explanation:
+                      "Tax shield equals depreciation times the corporate tax rate.",
+                    conceptVariant: {
+                      question:
+                        "How does tax-deductible depreciation affect cash taxes paid?",
+                      options: [
+                        "It lowers cash taxes paid by Depreciation * Tax Rate",
+                        "It increases cash taxes paid",
+                        "It has no impact on cash taxes",
+                        "It doubles EBIT",
+                      ],
+                      correctIndex: 0,
+                      explanation:
+                        "Depreciation lowers taxable income, saving cash taxes.",
+                    },
+                  },
+                ],
+                annotations: [
+                  {
+                    questionId: "fallback-q1",
+                    sourceId: "slide-1",
+                    excerpt:
+                      "Depreciation tax shield provides a valuable non-cash tax deduction that increases incremental project cash flows.",
+                    topic: "Tax Shield",
+                    chapter: "Chapter 8",
+                    rule: "Depreciation Tax Shield = Depreciation * Tax Rate",
+                  },
+                ],
+                warnings: [],
+              }),
+            },
+          ],
+          finishReason: "stop",
+          usage: { inputTokens: 350, outputTokens: 180, totalTokens: 530 },
+          warnings: [],
+        };
+      }),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    };
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await generateQuestions(
+        {
+          fileName: "fallback_test.pdf",
+          format: "pdf",
+          sources: largeSlides,
+          characterCount: totalChars,
+          pageCount: 1,
+          warnings: [],
+        },
+        {
+          ...ingestionOptionsSchema.parse({ questionCount: 1, tier: "pro" }),
+          distillerModel: failingDistiller,
+        },
+        new AbortController().signal,
+        sonnetModel,
+        false,
+      );
+
+      expect(failingDistiller.doGenerate).toHaveBeenCalledTimes(1);
+      expect(sonnetModel.doGenerate).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Haiku distiller failed"),
+      );
+      expect(capturedSonnetPromptText).toContain(
+        "Depreciation tax shield provides a valuable non-cash tax deduction",
+      );
+      expect(result.pack.questions).toHaveLength(1);
+      expect(result.usage.totalTokens).toBe(530);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("distillSourcesWithHaiku preserves omitted slides via deterministic fallback, enforces 24,000-char cap, and validates schema", async () => {
+    expect(
+      haikuDistillationSchema.safeParse({
+        distilledSources: [
+          {
+            sourceId: "s-1",
+            verbatimAnchors: ["Exact quote anchor"],
+            formulas: ["NPV = PV - Cost"],
+            keyFacts: ["Accept positive NPV projects"],
+          },
+        ],
+      }).success,
+    ).toBe(true);
+
+    const sources: SourceBlock[] = [
+      {
+        id: "s-1",
+        label: "Slide 1",
+        text: "Original slide 1 text with verbatim anchor here and details.",
+      },
+      {
+        id: "s-2",
+        label: "Slide 2",
+        text: "Original slide 2 text that the distiller omitted from its response.",
+      },
+    ];
+
+    const partialDistiller = modelFor({
+      distilledSources: [
+        {
+          sourceId: "s-1",
+          verbatimAnchors: ["Original slide 1 text with verbatim anchor"],
+          formulas: ["E = mc^2"],
+          keyFacts: ["A".repeat(25_000)],
+        },
+      ],
+    });
+
+    const distilled = await distillSourcesWithHaiku({
+      sources,
+      distillerModel: partialDistiller,
+      focus: "Core formulas",
+      signal: new AbortController().signal,
+    });
+
+    expect(distilled.usedLlm).toBe(true);
+    expect(distilled.sources).toHaveLength(2);
+    expect(distilled.sources[0].id).toBe("s-1");
+    expect(distilled.sources[0].label).toBe("Slide 1");
+    expect(distilled.sources[0].text.startsWith("Original slide 1 text with verbatim anchor\nE = mc^2\n")).toBe(true);
+    expect(distilled.sources[1].id).toBe("s-2");
+    expect(distilled.sources[1].label).toBe("Slide 2");
+    expect(distilled.sources[1].text).toContain("Original slide 2 text");
+    const totalLen = distilled.sources.reduce((sum, s) => sum + s.text.length, 0);
+    expect(totalLen).toBeLessThanOrEqual(24_000);
+  });
+
+  it("keeps quiz fallback chain OpenRouter-only when OPENROUTER_API_KEY is set and restricts direct Gemini/Groq fallbacks to non-production without OpenRouter", () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-openrouter-key");
+    vi.stubEnv("GEMINI_API_KEY", "test-gemini-key");
+    vi.stubEnv("GROQ_API_KEY", "test-groq-key");
+
+    const paidPrimary = getGenerationModel("pro");
+    const paidChain = buildQuizCandidateFallbacks(paidPrimary, "pro");
+    const paidModelIds = paidChain.map((c) => (c.model as any).modelId);
+    expect(paidModelIds).toEqual([
+      PRIORITY_GENERATOR_SLUG,
+      DEFAULT_GENERATOR_SLUG,
+      NOTES_FALLBACK_SLUG,
+      DEFAULT_VERIFIER_SLUG,
+    ]);
+    expect(
+      paidModelIds.some(
+        (id) =>
+          String(id).toLowerCase().includes("gemini") ||
+          String(id).toLowerCase().includes("groq") ||
+          String(id).toLowerCase().includes("qwen"),
+      ),
+    ).toBe(false);
+
+    const freePrimary = getGenerationModel("contender");
+    const freeChain = buildQuizCandidateFallbacks(freePrimary, "contender");
+    const freeModelIds = freeChain.map((c) => (c.model as any).modelId);
+    expect(freeModelIds).toEqual([
+      DEFAULT_GENERATOR_SLUG,
+      NOTES_FALLBACK_SLUG,
+      DEFAULT_VERIFIER_SLUG,
+    ]);
+
+    // Production without OpenRouter must not attach direct Gemini/Groq fallbacks
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const mockPrimary = modelFor(output());
+    const prodNoOrChain = buildQuizCandidateFallbacks(mockPrimary, "contender");
+    expect(prodNoOrChain).toHaveLength(1);
+    expect((prodNoOrChain[0].model as any).modelId).toBe("fixture");
+
+    // Local dev without OpenRouter allows direct Gemini/Groq fallbacks
+    vi.stubEnv("NODE_ENV", "development");
+    const devNoOrChain = buildQuizCandidateFallbacks(mockPrimary, "contender");
+    const devModelIds = devNoOrChain.map((c) => (c.model as any).modelId);
+    expect(devModelIds).toEqual([
+      "fixture",
+      "gemini-3.6-flash",
+      "qwen/qwen3.8-27b",
+    ]);
+  });
+
+  it("estimates batch COGS via estimateModelCostUsd when OpenRouter provenance omits costUsd", async () => {
+    const haikuWithoutCost: TestModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async () => ({
+        content: [{ type: "text", text: JSON.stringify(output()) }],
+        finishReason: "stop",
+        usage: { inputTokens: 2_000, outputTokens: 1_000, totalTokens: 3_000 },
+        providerMetadata: {
+          openrouter: {
+            model: "anthropic/claude-haiku-5.5",
+          },
+        },
+        warnings: [],
+      })),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    };
+
+    const res = await generateQuestions(
+      document,
+      options,
+      new AbortController().signal,
+      haikuWithoutCost,
+      false,
+    );
+
+    const expectedCost = estimateModelCostUsd("anthropic/claude-haiku-5.5", {
+      inputTokens: 2_000,
+      outputTokens: 1_000,
+      totalTokens: 3_000,
+    });
+    expect(expectedCost).toBe(0.0007);
+    expect(res.costUsd).toBe(expectedCost);
+  });
+
+  it("retries once on the same model for a transient 429 APICallError and succeeds without failing over", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-openrouter-key");
+
+    let attempts = 0;
+    const primaryModel: TestModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "openrouter/retry-primary-test",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async () => {
+        attempts++;
+        if (attempts === 1) {
+          throw new APICallError({
+            message: "Too many requests",
+            url: "https://openrouter.ai/api/v1/chat/completions",
+            requestBodyValues: {},
+            statusCode: 429,
+            responseBody: "rate_limited",
+            isRetryable: true,
+          });
+        }
+        return {
+          content: [{ type: "text", text: JSON.stringify(output()) }],
+          finishReason: "stop",
+          usage: { inputTokens: 100, outputTokens: 200, totalTokens: 300 },
+          warnings: [],
+        };
+      }),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    };
+
+    const fallbackModel = {
+      ...modelFor(output()),
+      modelId: NOTES_FALLBACK_SLUG,
+    };
+    openRouterModelOverride.current = (slug) =>
+      slug === NOTES_FALLBACK_SLUG ? fallbackModel : null;
+
+    const result = await generateQuestions(
+      document,
+      ingestionOptionsSchema.parse({ questionCount: 1, tier: "contender" }),
+      new AbortController().signal,
+      primaryModel,
+      false,
+    );
+
+    expect(primaryModel.doGenerate).toHaveBeenCalledTimes(2);
+    expect(fallbackModel.doGenerate).not.toHaveBeenCalled();
+    expect(result.servedModel).toBe("openrouter/retry-primary-test");
+    expect(result.pack.questions).toHaveLength(1);
+    expect(await isSlugCircuitOpen("openrouter/retry-primary-test")).toBe(false);
+  });
+
+  it("skips an unhealthy primary slug whose circuit breaker is open and immediately tries the next candidate", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-openrouter-key");
+
+    const unhealthyPrimarySlug = "openrouter/unhealthy-primary-test";
+    for (let i = 0; i < CIRCUIT_BREAKER_FAILURE_THRESHOLD; i++) {
+      await recordSlugFailure(unhealthyPrimarySlug, new Error("503 overloaded"));
+    }
+    expect(await isSlugCircuitOpen(unhealthyPrimarySlug)).toBe(true);
+
+    const primaryModel: TestModel = {
+      ...modelFor(output()),
+      modelId: unhealthyPrimarySlug,
+    };
+    const fallbackModel: TestModel = {
+      ...modelFor(output()),
+      modelId: NOTES_FALLBACK_SLUG,
+    };
+    openRouterModelOverride.current = (slug) =>
+      slug === NOTES_FALLBACK_SLUG ? fallbackModel : null;
+
+    const result = await generateQuestions(
+      document,
+      ingestionOptionsSchema.parse({ questionCount: 1, tier: "contender" }),
+      new AbortController().signal,
+      primaryModel,
+      false,
+    );
+
+    expect(primaryModel.doGenerate).not.toHaveBeenCalled();
+    expect(fallbackModel.doGenerate).toHaveBeenCalledTimes(1);
+    expect(result.servedModel).toBe(NOTES_FALLBACK_SLUG);
+    expect(result.pack.questions).toHaveLength(1);
+  });
+
+  it("skips remaining fallbacks and mode=variants regeneration when deadlineBudgetMs is below floor", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-openrouter-key");
+
+    const primaryModel: TestModel = {
+      specificationVersion: "v2" as const,
+      provider: "openrouter",
+      modelId: "openrouter/deadline-primary-test",
+      supportedUrls: {},
+      doGenerate: vi.fn<TestModel["doGenerate"]>(async () => {
+        throw new APICallError({
+          message: "Upstream unavailable",
+          url: "https://openrouter.ai/api/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 503,
+          responseBody: "unavailable",
+          isRetryable: true,
+        });
+      }),
+      doStream: async () => {
+        throw new Error("Streaming is not used by ingestion");
+      },
+    };
+
+    const fallbackModel: TestModel = {
+      ...modelFor(output()),
+      modelId: NOTES_FALLBACK_SLUG,
+    };
+    openRouterModelOverride.current = (slug) =>
+      slug === NOTES_FALLBACK_SLUG ? fallbackModel : null;
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(
+        generateQuestions(
+          document,
+          {
+            ...ingestionOptionsSchema.parse({
+              questionCount: 1,
+              tier: "contender",
+            }),
+            deadlineBudgetMs: 1_000,
+          },
+          new AbortController().signal,
+          primaryModel,
+          false,
+        ),
+      ).rejects.toMatchObject({ code: "AI_UNAVAILABLE", status: 502 });
+
+      // Neither same-slug retry nor fallback model runs under 1_000ms remaining budget
+      expect(primaryModel.doGenerate).toHaveBeenCalledTimes(1);
+      expect(fallbackModel.doGenerate).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Skipping fallback"),
+      );
+
+      // Also verify exact -> variants regeneration is skipped when budget is exhausted
+      warnSpy.mockClear();
+      const emptyExactModel = modelFor({
+        title: "Empty Exact",
+        sourceKind: "lecture",
+        questions: [],
+        annotations: [],
+        warnings: [],
+      });
+      await expect(
+        generateQuestions(
+          document,
+          {
+            ...ingestionOptionsSchema.parse({
+              mode: "exact",
+              questionCount: 1,
+              tier: "contender",
+            }),
+            deadlineBudgetMs: 1_000,
+          },
+          new AbortController().signal,
+          emptyExactModel,
+          false,
+        ),
+      ).rejects.toMatchObject({ code: "NO_SUPPORTED_QUESTIONS" });
+
+      expect(emptyExactModel.doGenerate).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Skipping exact -> variants fallback"),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
 

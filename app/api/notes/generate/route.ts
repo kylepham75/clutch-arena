@@ -38,6 +38,7 @@ import {
 import type { SourceBlock } from "@/lib/schemas/ingestion";
 import {
   computeNotesV2DeckCogsUsd,
+  getNotesCompilerModel,
   getNotesV2RoutingBundle,
 } from "@/lib/ai/provider";
 
@@ -777,6 +778,7 @@ export async function POST(request: NextRequest) {
 
     // 6. Generate Clutch Note via v2 Compiler Academic Synthesis Engine
     const notesRoutingBundle = getNotesV2RoutingBundle();
+    const escalationCompilerModel = getNotesCompilerModel("escalation");
     const jsonFormulaInventory =
       !parsedDeck && !cachedFormulaInventory
         ? buildFormulaInventory({ sources })
@@ -792,8 +794,11 @@ export async function POST(request: NextRequest) {
       tier: effectiveTier,
       signal,
       useCompilerV2: true,
+      extractorModel: notesRoutingBundle.extractor.model,
+      plannerModel: notesRoutingBundle.planner.model,
       modelOverride: notesRoutingBundle.writer.model,
       verifierModel: notesRoutingBundle.critic.model,
+      escalationModel: escalationCompilerModel.model,
       throwOnContradictedFormula: false,
       onTelemetry: (t) => {
         if (typeof t.costUsd === "number" && Number.isFinite(t.costUsd) && t.costUsd > 0) {

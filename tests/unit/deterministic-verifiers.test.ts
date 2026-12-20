@@ -1679,37 +1679,42 @@ describe("Deterministic Verifiers", () => {
     });
 
     it("sanitizes unhandled 500 error messages to prevent leaking stack traces or internal details", async () => {
-      vi.mocked(generateClutchNote).mockRejectedValueOnce(
-        new Error("FATAL_INTERNAL_DB_SECRET_KEY_EXPOSED_AT_PGSQL_CLIENT_STACK_TRACE"),
-      );
+      vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-key");
+      try {
+        vi.mocked(generateClutchNote).mockRejectedValueOnce(
+          new Error("FATAL_INTERNAL_DB_SECRET_KEY_EXPOSED_AT_PGSQL_CLIENT_STACK_TRACE"),
+        );
 
-      const request = new NextRequest("http://localhost:3000/api/notes/generate", {
-        method: "POST",
-        headers: {
-          "x-test-tier": "pro",
-          origin: "http://localhost:3000",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          fileName: "Corporate_Finance.pptx",
-          sources: [
-            {
-              id: "slide-1",
-              label: "Slide 1",
-              text: "Lecture 1: Introduction to Corporate Finance.",
-            },
-          ],
-        }),
-      });
+        const request = new NextRequest("http://localhost:3000/api/notes/generate", {
+          method: "POST",
+          headers: {
+            "x-test-tier": "pro",
+            origin: "http://localhost:3000",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            fileName: "Corporate_Finance.pptx",
+            sources: [
+              {
+                id: "slide-1",
+                label: "Slide 1",
+                text: "Lecture 1: Introduction to Corporate Finance.",
+              },
+            ],
+          }),
+        });
 
-      const response = await POST(request);
-      expect(response.status).toBe(500);
+        const response = await POST(request);
+        expect(response.status).toBe(500);
 
-      const data = await response.json();
-      expect(data.ok).toBe(false);
-      expect(data.error.code).toBe("SYNTHESIS_FAILED");
-      expect(data.error.message).toBe("Failed to synthesize lecture slides into notes. Please try again.");
-      expect(data.error.message).not.toContain("FATAL_INTERNAL_DB_SECRET_KEY");
+        const data = await response.json();
+        expect(data.ok).toBe(false);
+        expect(data.error.code).toBe("SYNTHESIS_FAILED");
+        expect(data.error.message).toBe("Failed to synthesize lecture slides into notes. Please try again.");
+        expect(data.error.message).not.toContain("FATAL_INTERNAL_DB_SECRET_KEY");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

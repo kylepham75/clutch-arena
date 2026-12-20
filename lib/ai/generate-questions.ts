@@ -18,8 +18,10 @@ import type {
 import { IngestionError } from "@/lib/ingestion/errors";
 import {
   assertPromptTokenCliff,
-  assertSonnetInputTokenGuard,
   computePipelineVersion,
+  DEFAULT_VERIFIER_SLUG,
+  estimateModelCostUsd,
+  estimateTokenCount,
   extractOpenRouterProvenance,
   getDistillerModel,
   getGenerationModel,
@@ -27,8 +29,10 @@ import {
   getGroqModel,
   getOpenRouterApiKey,
   getOpenRouterGeneratorModel,
+  getOpenRouterModel,
   HAIKU_TOKEN_CLIFF_THRESHOLD,
   isPinnedOpenRouterSlug,
+  NOTES_FALLBACK_SLUG,
   SONNET_MAX_INPUT_TOKENS,
 } from "./provider";
 import {
@@ -52,6 +56,20 @@ import {
 } from "./verify-questions";
 import { recordTelemetryEvent } from "@/lib/telemetry/recorder";
 import type { CitationRejectionReason } from "@/lib/schemas/telemetry";
+import {
+  DEFAULT_REQUEST_DEADLINE_MS,
+  MIN_FALLBACK_REMAINING_MS,
+  RequestDeadlineBudget,
+  withSameSlugRetry,
+  isSlugCircuitOpen,
+  recordSlugFailure,
+  recordSlugSuccess,
+} from "./resilience";
+import {
+  buildAiTelemetry,
+  traceLlmCall,
+  type LlmUsageSnapshot,
+} from "./tracing";
 
 export const MCQ_GENERATION_TEMPERATURE = 0.35;
 export const MCQ_GENERATION_TOP_P = 0.95;
@@ -1347,6 +1365,332 @@ export function partitionSourcesAcrossBatches(
   });
 }
 
+const HAIKU_DISTILLER_MAX_OUTPUT_CHARS = 24_000;
+
+export const haikuDistillationSchema = z
+  .object({
+    distilledSources: z.array(
+      z
+        .object({
+          sourceId: z.string().min(1),
+          verbatimAnchors: z.array(z.string()),
+          keyFacts: z.array(z.string()),
+          formulas: z.array(z.string()),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+const HAIKU_DISTILLER_SYSTEM_PROMPT = [
+  "You are a lossless academic slide distiller preparing source blocks for downstream exam question generation.",
+  "Keep total distilled output compact and strictly under 6,000 tokens (<= 24,000 characters across all slides).",
+  "For each input slide (matching its exact sourceId):",
+  "1. verbatimAnchors: Extract 1-2 VERBATIM quote anchors copied character-for-character as exact substrings from that slide's text (at least 12 characters each when available) so downstream citation checks pass.",
+  "2. formulas: Preserve ALL exact formulas, equations, numerical constants, units, and worked example numbers without altering symbols or values.",
+  "3. keyFacts: Distill the core testable definitions, decision rules, mechanisms, and distinctions concisely without boilerplate.",
+  "Never invent quotes, formulas, or facts not present in the source slide.",
+].join("\n");
+
+export interface DistillSourcesWithHaikuParams {
+  sources: SourceBlock[];
+  distillerModel: LanguageModel;
+  focus?: string;
+  signal?: AbortSignal;
+  maxOutputTokens?: number;
+  deadline?: RequestDeadlineBudget;
+}
+
+export interface DistillSourcesWithHaikuResult {
+  sources: SourceBlock[];
+  costUsd: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  servedModel: string | null;
+  usedLlm: boolean;
+}
+
+function capDistilledSourcesToTotalChars(
+  blocks: SourceBlock[],
+  maxTotalChars: number,
+): SourceBlock[] {
+  const totalChars = blocks.reduce((sum, s) => sum + s.text.length, 0);
+  if (totalChars <= maxTotalChars || blocks.length === 0) {
+    return blocks;
+  }
+
+  // Water-filling allocation: short slides keep 100% of text; longer slides are trimmed from the tail
+  // so verbatimAnchors placed at the top of each slide are preserved.
+  const allocatedLengths = new Array<number>(blocks.length).fill(0);
+  const sortedIndices = blocks
+    .map((block, idx) => ({ idx, len: block.text.length }))
+    .sort((a, b) => a.len - b.len);
+
+  let remainingBudget = maxTotalChars;
+  let remainingCount = sortedIndices.length;
+
+  for (const { idx, len } of sortedIndices) {
+    const fairShare = Math.floor(remainingBudget / remainingCount);
+    const take = Math.min(len, fairShare);
+    allocatedLengths[idx] = take;
+    remainingBudget -= take;
+    remainingCount--;
+  }
+
+  return blocks.map((block, idx) => {
+    const limit = allocatedLengths[idx];
+    return {
+      ...block,
+      text: block.text.length > limit ? block.text.slice(0, limit).trimEnd() : block.text,
+    };
+  });
+}
+
+function extractQuestionLlmUsage(
+  result: unknown,
+  fallbackModelId?: string | null,
+): LlmUsageSnapshot {
+  const provenance = extractOpenRouterProvenance(result);
+  const rawUsage = (result as { usage?: Record<string, unknown> } | null)?.usage;
+  const inputTokens =
+    typeof rawUsage?.inputTokens === "number"
+      ? rawUsage.inputTokens
+      : typeof rawUsage?.promptTokens === "number"
+        ? rawUsage.promptTokens
+        : 0;
+  const outputTokens =
+    typeof rawUsage?.outputTokens === "number"
+      ? rawUsage.outputTokens
+      : typeof rawUsage?.completionTokens === "number"
+        ? rawUsage.completionTokens
+        : 0;
+  const totalTokens =
+    typeof rawUsage?.totalTokens === "number"
+      ? rawUsage.totalTokens
+      : inputTokens + outputTokens;
+  const servedModel = provenance.servedModel ?? fallbackModelId ?? null;
+  const hasTokens = inputTokens > 0 || outputTokens > 0 || totalTokens > 0;
+  const costUsd =
+    provenance.costUsd > 0
+      ? provenance.costUsd
+      : hasTokens
+        ? estimateModelCostUsd(servedModel, {
+            inputTokens,
+            outputTokens,
+            totalTokens,
+          })
+        : 0;
+  return {
+    servedModel,
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    costUsd: Number(costUsd.toFixed(6)),
+  };
+}
+
+export async function distillSourcesWithHaiku({
+  sources,
+  distillerModel,
+  focus,
+  signal,
+  maxOutputTokens = 6_000,
+  deadline,
+}: DistillSourcesWithHaikuParams): Promise<DistillSourcesWithHaikuResult> {
+  if (!sources || sources.length === 0) {
+    return {
+      sources: [],
+      costUsd: 0,
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
+      servedModel: null,
+      usedLlm: false,
+    };
+  }
+
+  const promptPayload = {
+    ...(focus?.trim() ? { focus: focus.trim() } : {}),
+    targetMaxTotalChars: HAIKU_DISTILLER_MAX_OUTPUT_CHARS,
+    sources: sources.map((s) => ({
+      sourceId: s.id,
+      label: s.label,
+      text: s.text,
+    })),
+  };
+
+  const distillerSlug =
+    typeof (distillerModel as unknown as { modelId?: unknown })?.modelId ===
+    "string"
+      ? ((distillerModel as unknown as { modelId: string }).modelId || "").trim() ||
+        undefined
+      : undefined;
+
+  const distillerTraceMeta = {
+    role: "quiz_distiller" as const,
+    slug: String((distillerModel as any)?.modelId || "unknown"),
+    attempt: 1,
+  };
+
+  const res = await withSameSlugRetry(
+    () =>
+      traceLlmCall(
+        distillerTraceMeta,
+        () =>
+          generateObject({
+            model: distillerModel,
+            schema: haikuDistillationSchema,
+            system: HAIKU_DISTILLER_SYSTEM_PROMPT,
+            prompt: JSON.stringify(promptPayload),
+            temperature: 0,
+            maxRetries: 0,
+            abortSignal: signal,
+            maxOutputTokens,
+            experimental_telemetry: buildAiTelemetry(distillerTraceMeta),
+          }),
+        (result) =>
+          extractQuestionLlmUsage(result, distillerSlug ?? null),
+      ),
+    {
+      maxRetries: 1,
+      signal,
+      deadline,
+      slug: distillerSlug,
+    },
+  );
+
+  const provenance = extractOpenRouterProvenance(res);
+  const rawUsage = (res as unknown as { usage?: Record<string, unknown> }).usage;
+  const inputTokens =
+    typeof rawUsage?.inputTokens === "number"
+      ? rawUsage.inputTokens
+      : typeof rawUsage?.promptTokens === "number"
+        ? rawUsage.promptTokens
+        : null;
+  const outputTokens =
+    typeof rawUsage?.outputTokens === "number"
+      ? rawUsage.outputTokens
+      : typeof rawUsage?.completionTokens === "number"
+        ? rawUsage.completionTokens
+        : null;
+  const totalTokens =
+    typeof rawUsage?.totalTokens === "number"
+      ? rawUsage.totalTokens
+      : inputTokens !== null && outputTokens !== null
+        ? inputTokens + outputTokens
+        : null;
+  const fallbackModelId =
+    typeof (distillerModel as unknown as { modelId?: unknown })?.modelId ===
+    "string"
+      ? ((distillerModel as unknown as { modelId: string }).modelId || "").trim() ||
+        null
+      : null;
+
+  const hasDistillerTokens =
+    (typeof inputTokens === "number" && inputTokens > 0) ||
+    (typeof outputTokens === "number" && outputTokens > 0) ||
+    (typeof totalTokens === "number" && totalTokens > 0);
+  const distillerSlugForCost = provenance.servedModel ?? fallbackModelId;
+  const distillerCostUsd =
+    provenance.costUsd > 0
+      ? provenance.costUsd
+      : hasDistillerTokens
+        ? estimateModelCostUsd(distillerSlugForCost, {
+            inputTokens: inputTokens ?? undefined,
+            outputTokens: outputTokens ?? undefined,
+            totalTokens: totalTokens ?? undefined,
+          })
+        : 0;
+
+  const baseMeta = {
+    costUsd: Number(distillerCostUsd.toFixed(6)),
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    servedModel: provenance.servedModel ?? fallbackModelId,
+    usedLlm: true as const,
+  };
+
+  const distilledById = new Map<
+    string,
+    { verbatimAnchors: string[]; formulas: string[]; keyFacts: string[] }
+  >();
+  for (const item of res.object.distilledSources) {
+    const id = item.sourceId.trim();
+    if (!id) continue;
+    const existing = distilledById.get(id);
+    if (existing) {
+      existing.verbatimAnchors.push(...item.verbatimAnchors);
+      existing.formulas.push(...item.formulas);
+      existing.keyFacts.push(...item.keyFacts);
+    } else {
+      distilledById.set(id, {
+        verbatimAnchors: [...item.verbatimAnchors],
+        formulas: [...item.formulas],
+        keyFacts: [...item.keyFacts],
+      });
+    }
+  }
+
+  let hasAnyLlmOutput = false;
+  const perSlideTexts = sources.map((origSlide) => {
+    const entry = distilledById.get(origSlide.id);
+    if (!entry) return "";
+    const joined = [
+      ...entry.verbatimAnchors,
+      ...entry.formulas,
+      ...entry.keyFacts,
+    ]
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .join("\n");
+    if (joined.length > 0) {
+      hasAnyLlmOutput = true;
+    }
+    return joined;
+  });
+
+  if (!hasAnyLlmOutput) {
+    return {
+      sources: [],
+      ...baseMeta,
+    };
+  }
+
+  const perSlideFallbackMaxChars = Math.max(
+    300,
+    Math.floor(HAIKU_DISTILLER_MAX_OUTPUT_CHARS / Math.max(1, sources.length)),
+  );
+  const reconstructed: SourceBlock[] = sources.map((origSlide, idx) => {
+    const llmText = perSlideTexts[idx];
+    if (llmText.length > 0) {
+      return {
+        id: origSlide.id,
+        label: origSlide.label,
+        text: llmText,
+      };
+    }
+    const fallbackSlide = compressSourcesForSonnetCascade(
+      [origSlide],
+      perSlideFallbackMaxChars,
+    )[0];
+    return {
+      id: origSlide.id,
+      label: origSlide.label,
+      text: fallbackSlide?.text ?? origSlide.text.slice(0, perSlideFallbackMaxChars),
+    };
+  });
+
+  return {
+    sources: capDistilledSourcesToTotalChars(
+      reconstructed,
+      HAIKU_DISTILLER_MAX_OUTPUT_CHARS,
+    ),
+    ...baseMeta,
+  };
+}
+
 export function compressSourcesForSonnetCascade(
   sources: SourceBlock[],
   maxTotalChars = 18_000,
@@ -1625,13 +1969,158 @@ function extractUpstreamErrorDetail(error: any): string {
   return enriched.replace(/https?:\/\/[^\s]+/g, "").slice(0, 150);
 }
 
+export function buildBudgetedPromptForModel(
+  baseDoc: ParsedDocument,
+  sources: SourceBlock[],
+  batchOptions: IngestionOptions & { tier?: string },
+  modelId: string,
+  maxSonnetTokens: number = SONNET_MAX_INPUT_TOKENS,
+): { prompt: string; wasTrimmed: boolean } {
+  const initialPrompt = buildIngestionPrompt(
+    { ...baseDoc, sources },
+    batchOptions,
+  );
+  if (
+    !modelId.toLowerCase().includes("claude-sonnet") ||
+    estimateTokenCount(initialPrompt) <= maxSonnetTokens
+  ) {
+    return { prompt: initialPrompt, wasTrimmed: false };
+  }
+
+  const rawSourceChars = sources.reduce((sum, s) => sum + s.text.length, 0);
+  const wrapperChars = Math.max(0, initialPrompt.length - rawSourceChars);
+  let charBudget = Math.max(2_000, maxSonnetTokens * 4 - wrapperChars);
+  let bestPrompt = initialPrompt;
+  let wasTrimmed = false;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let candidateSources: SourceBlock[];
+    const budgeted = budgetSourceBlocks(sources, charBudget, batchOptions.focus);
+    if (budgeted.wasBudgeted) {
+      candidateSources = budgeted.sources;
+      wasTrimmed = true;
+    } else if (sources.length === 1 && sources[0].text.length > charBudget) {
+      candidateSources = [
+        { ...sources[0], text: sources[0].text.slice(0, charBudget).trimEnd() },
+      ];
+      wasTrimmed = true;
+    } else {
+      candidateSources = budgeted.sources;
+    }
+    bestPrompt = buildIngestionPrompt(
+      { ...baseDoc, sources: candidateSources },
+      batchOptions,
+    );
+    if (estimateTokenCount(bestPrompt) <= maxSonnetTokens) {
+      break;
+    }
+    charBudget = Math.max(1_000, Math.floor(charBudget * 0.8));
+  }
+
+  if (wasTrimmed) {
+    console.warn(
+      `[TokenGuard] Budgeted Sonnet 5.5 sources before building prompt to stay within SONNET_MAX_INPUT_TOKENS=${maxSonnetTokens}.`,
+    );
+  }
+
+  return { prompt: bestPrompt, wasTrimmed };
+}
+
+export interface QuizCandidateModel {
+  name: string;
+  model: LanguageModel;
+}
+
+export function buildQuizCandidateFallbacks(
+  resolvedModel: LanguageModel,
+  tier?: string,
+): QuizCandidateModel[] {
+  const candidates: QuizCandidateModel[] = [];
+  const seenModelIds = new Set<string>();
+
+  const pushCandidate = (
+    name: string,
+    candidate: LanguageModel | null | undefined,
+  ) => {
+    if (!candidate) return;
+    const modelId = String((candidate as any)?.modelId || "").trim();
+    if (modelId) {
+      const normalized = modelId.toLowerCase();
+      if (seenModelIds.has(normalized)) return;
+      seenModelIds.add(normalized);
+    }
+    candidates.push({ name, model: candidate });
+  };
+
+  const resolvedId =
+    (resolvedModel as any)?.modelId ||
+    (resolvedModel as any)?.provider ||
+    "Primary AI model";
+  pushCandidate(resolvedId, resolvedModel);
+
+  if (getOpenRouterApiKey()) {
+    if (isPaidTier(tier)) {
+      try {
+        const degradedHaiku = getOpenRouterGeneratorModel(tier, {
+          degraded: true,
+        });
+        pushCandidate(
+          String((degradedHaiku as any)?.modelId || "OpenRouter Haiku 5.5"),
+          degradedHaiku,
+        );
+      } catch {
+        // ignore if not configured
+      }
+    }
+
+    try {
+      const nanoModel = getOpenRouterModel(NOTES_FALLBACK_SLUG, {
+        reasoningEffort: "low",
+      });
+      pushCandidate(NOTES_FALLBACK_SLUG, nanoModel);
+    } catch {
+      // ignore if not configured
+    }
+
+    try {
+      const deepseekModel = getOpenRouterModel(DEFAULT_VERIFIER_SLUG, {
+        reasoningEffort: "none",
+      });
+      pushCandidate(DEFAULT_VERIFIER_SLUG, deepseekModel);
+    } catch {
+      // ignore if not configured
+    }
+
+    return candidates;
+  }
+
+  // Direct Gemini / Groq fallbacks are restricted to local dev without OpenRouter
+  if (process.env.NODE_ENV !== "production") {
+    const gemini = getGeminiModel();
+    pushCandidate("Google Gemini 3.6 Flash", gemini);
+
+    const groq = getGroqModel();
+    pushCandidate("Groq LPU", groq);
+  }
+
+  return candidates;
+}
+
 export async function generateQuestions(
   document: ParsedDocument,
-  options: IngestionOptions & { verifierModel?: LanguageModel | false; tier?: string },
+  options: IngestionOptions & {
+    verifierModel?: LanguageModel | false;
+    distillerModel?: LanguageModel | false;
+    tier?: string;
+    deadlineBudgetMs?: number;
+  },
   signal: AbortSignal,
   model?: LanguageModel,
   verificationConfig?: GenerateQuestionsVerificationConfig | LanguageModel | false,
 ): Promise<GenerationResult> {
+  const deadline = new RequestDeadlineBudget(
+    options.deadlineBudgetMs ?? DEFAULT_REQUEST_DEADLINE_MS,
+  );
   const resolvedModel = model ?? getGenerationModel(options.tier);
 
   // Give full 8,192 token output capacity for Gemini (preventing finishReason: 'length' truncation),
@@ -1641,13 +2130,22 @@ export async function generateQuestions(
   );
   const maxOutputTokens = isGroq ? 4_096 : 8_192;
   let anyBatchWasBudgeted = false;
+  let anySonnetPromptTrimmed = false;
+  let distillerCostUsd = 0;
+  let distillerInputTokens = 0;
+  let distillerOutputTokens = 0;
+  let distillerTotalTokens = 0;
+  let servedDistillerModel: string | undefined = undefined;
 
   const runBatch = async (
     batchSources: SourceBlock[],
     batchQuestionCount: number,
     batchIndex: number,
     totalBatches: number,
-    overrideOptions?: IngestionOptions & { tier?: string },
+    overrideOptions?: IngestionOptions & {
+      distillerModel?: LanguageModel | false;
+      tier?: string;
+    },
   ) => {
     const effectiveOptions = overrideOptions ?? options;
     const batchBudget = budgetSourceBlocks(
@@ -1668,14 +2166,115 @@ export async function generateQuestions(
       (sum, s) => sum + s.text.length,
       0,
     );
+    const isPaidGeneration = isPaidTier(effectiveOptions.tier);
+    const isPaidSonnetCascade =
+      isPaidGeneration &&
+      primaryModelId.toLowerCase().includes("claude-sonnet") &&
+      batchChars > 3_200;
+
     let effectiveBatchSources = batchBudget.sources;
-    if (
+    if (isPaidSonnetCascade) {
+      let resolvedDistillerModel: LanguageModel | null = null;
+      if (effectiveOptions.distillerModel !== false) {
+        if (effectiveOptions.distillerModel) {
+          resolvedDistillerModel = effectiveOptions.distillerModel;
+        } else if (!model && Boolean(getOpenRouterApiKey())) {
+          try {
+            resolvedDistillerModel = getDistillerModel({
+              reasoningEffort: "none",
+            });
+          } catch {
+            resolvedDistillerModel = null;
+          }
+        }
+      }
+
+      if (resolvedDistillerModel) {
+        const distillerTimeoutMs = deadline.computeAttemptTimeoutMs(30_000);
+        if (distillerTimeoutMs < MIN_FALLBACK_REMAINING_MS) {
+          console.warn(
+            `[generateQuestions] Skipping Haiku distiller: remaining deadline budget (${distillerTimeoutMs}ms) below floor (${MIN_FALLBACK_REMAINING_MS}ms).`,
+          );
+          effectiveBatchSources = compressSourcesForSonnetCascade(
+            batchBudget.sources,
+            18_000,
+          );
+        } else {
+          const distillerTimeoutController = new AbortController();
+          const distillerTimer = setTimeout(
+            () =>
+              distillerTimeoutController.abort(
+                new DOMException("Haiku distiller timed out", "TimeoutError"),
+              ),
+            distillerTimeoutMs,
+          );
+          const distillerSignal = AbortSignal.any([
+            signal,
+            distillerTimeoutController.signal,
+          ]);
+
+          try {
+            const distilled = await distillSourcesWithHaiku({
+              sources: batchBudget.sources,
+              distillerModel: resolvedDistillerModel,
+              focus: effectiveOptions.focus,
+              signal: distillerSignal,
+              deadline,
+            });
+
+            if (
+              typeof distilled.costUsd === "number" &&
+              Number.isFinite(distilled.costUsd)
+            ) {
+              distillerCostUsd += distilled.costUsd;
+            }
+            if (typeof distilled.inputTokens === "number") {
+              distillerInputTokens += distilled.inputTokens;
+            }
+            if (typeof distilled.outputTokens === "number") {
+              distillerOutputTokens += distilled.outputTokens;
+            }
+            if (typeof distilled.totalTokens === "number") {
+              distillerTotalTokens += distilled.totalTokens;
+            }
+            if (distilled.servedModel && !servedDistillerModel) {
+              servedDistillerModel = distilled.servedModel;
+            }
+
+            if (distilled.sources.length > 0) {
+              effectiveBatchSources = distilled.sources;
+            } else {
+              console.warn(
+                "[generateQuestions] Haiku distiller returned empty sources. Falling back to deterministic Sonnet cascade compression.",
+              );
+              effectiveBatchSources = compressSourcesForSonnetCascade(
+                batchBudget.sources,
+                18_000,
+              );
+            }
+          } catch (distillError) {
+            signal.throwIfAborted();
+            console.warn(
+              `[generateQuestions] Haiku distiller failed (${distillError instanceof Error ? distillError.message : String(distillError)}). Falling back to deterministic Sonnet cascade compression.`,
+            );
+            effectiveBatchSources = compressSourcesForSonnetCascade(
+              batchBudget.sources,
+              18_000,
+            );
+          } finally {
+            clearTimeout(distillerTimer);
+          }
+        }
+      } else {
+        effectiveBatchSources = compressSourcesForSonnetCascade(
+          batchBudget.sources,
+          18_000,
+        );
+      }
+    } else if (
       primaryModelId.toLowerCase().includes("claude-sonnet") &&
       batchChars > 3_200
     ) {
-      // Stage 1 (Claude Haiku 5.5 Distiller) -> Stage 2 (Claude Sonnet 5.5 Generator) lossless compression cascade
-      const distillerModel = getDistillerModel();
-      void distillerModel;
       effectiveBatchSources = compressSourcesForSonnetCascade(
         batchBudget.sources,
         18_000,
@@ -1710,79 +2309,77 @@ export async function generateQuestions(
 
     // Assertion: warn if any prompt exceeds 90K tokens (Haiku 5.5 price cliff at 100K)
     // Free tier users cannot proceed past 90K tokens to protect COGS and encourage upgrading to Cram Pass or Pro
-    const isPaidGeneration = isPaidTier(options.tier);
     assertPromptTokenCliff(batchPrompt, (resolvedModel as any)?.modelId, {
-      tier: options.tier,
+      tier: effectiveOptions.tier,
       throwOnExceeded: !isPaidGeneration,
     });
 
-    // Build ordered list of candidate models for robust multi-tier fallback
-    const candidateModels: { name: string; model: LanguageModel }[] = [];
-    const resolvedId =
-      (resolvedModel as any)?.modelId ||
-      (resolvedModel as any)?.provider ||
-      "Primary AI model";
-    candidateModels.push({ name: resolvedId, model: resolvedModel });
+    // Build ordered list of candidate models (OpenRouter-only when configured; direct fallbacks only in non-prod without OpenRouter)
+    const candidateModels = buildQuizCandidateFallbacks(
+      resolvedModel,
+      effectiveOptions.tier,
+    );
 
-    // Fallback 1: OpenRouter generator (if primary was not OpenRouter)
-    if (getOpenRouterApiKey()) {
-      try {
-        const isPaid = isPaidTier(options.tier);
-        const openRouterModel = isPaid
-          ? getOpenRouterGeneratorModel(options.tier, { degraded: true })
-          : getOpenRouterGeneratorModel(options.tier);
-        if (openRouterModel && (openRouterModel as any)?.modelId !== resolvedId) {
-          candidateModels.push({
-            name: "OpenRouter Generator",
-            model: openRouterModel,
-          });
-        }
-      } catch {
-        // ignore if not configured
-      }
-    }
+    const candidateEntries = await Promise.all(
+      candidateModels.map(async (entry, originalIndex) => {
+        const candidateModelId = String(
+          (entry.model as any)?.modelId || entry.name || "",
+        );
+        const circuitOpen = await isSlugCircuitOpen(candidateModelId);
+        return {
+          ...entry,
+          originalIndex,
+          candidateModelId,
+          circuitOpen,
+        };
+      }),
+    );
 
-    // Fallback 2: Google Gemini 3.6 Flash
-    const gemini = getGeminiModel();
-    if (gemini && (gemini as any)?.modelId !== resolvedId) {
-      candidateModels.push({ name: "Google Gemini 3.6 Flash", model: gemini });
-    }
-
-    // Fallback 3: Google Gemini 3.5 Flash-Lite (resilient during peak load / 503 high-demand spikes)
-    const geminiLite = getGeminiModel("gemini-3.5-flash-lite");
-    if (geminiLite && (geminiLite as any)?.modelId !== resolvedId) {
-      candidateModels.push({
-        name: "Google Gemini 3.5 Flash-Lite",
-        model: geminiLite,
-      });
-    }
-
-    // Fallback 4: Groq LPU
-    const groq = getGroqModel();
-    if (groq && (groq as any)?.modelId !== resolvedId) {
-      candidateModels.push({ name: "Groq LPU", model: groq });
-    }
+    const closedCandidates = candidateEntries.filter((c) => !c.circuitOpen);
+    const activeCandidates =
+      closedCandidates.length > 0
+        ? closedCandidates
+        : candidateEntries.slice(0, 1);
 
     let lastError: any = null;
-    for (let i = 0; i < candidateModels.length; i++) {
-      const { name, model: candidate } = candidateModels[i];
-      const isPrimary = i === 0;
+    for (let idx = 0; idx < activeCandidates.length; idx++) {
+      const { name, model: candidate, originalIndex, candidateModelId } =
+        activeCandidates[idx];
+      const isFirstAttempt = idx === 0;
+      const isPrimary = originalIndex === 0;
+
+      if (!isFirstAttempt && !deadline.hasTimeForFallback()) {
+        console.warn(
+          `[generateQuestions] Skipping fallback ${name}: remaining deadline budget (${deadline.remainingMs()}ms) below floor (${MIN_FALLBACK_REMAINING_MS}ms).`,
+        );
+        break;
+      }
+
       const isLocal = Boolean(
         process.env.AI_PROVIDER === "local" ||
           process.env.AI_PROVIDER === "ollama",
       );
-      const timeoutMs = isPrimary
+      const stageTimeoutMs = isPrimary
         ? isLocal
           ? 90_000
           : 75_000
         : 45_000;
+      const attemptTimeoutMs = deadline.computeAttemptTimeoutMs(stageTimeoutMs);
+      if (attemptTimeoutMs <= 0) {
+        lastError = new DOMException(
+          "Request deadline budget exhausted",
+          "TimeoutError",
+        );
+        break;
+      }
+
       const timeoutController = new AbortController();
       const timer = setTimeout(
         () =>
           timeoutController.abort(
             new DOMException(`${name} timed out`, "TimeoutError"),
           ),
-        timeoutMs,
+        attemptTimeoutMs,
       );
       const combinedSignal = AbortSignal.any([
         signal,
@@ -1790,40 +2387,88 @@ export async function generateQuestions(
       ]);
 
       try {
-        const candidateModelId = String(
-          (candidate as any)?.modelId || name || "",
+        const budgetedPrompt = buildBudgetedPromptForModel(
+          batchDoc,
+          effectiveBatchSources,
+          batchOptions,
+          candidateModelId,
+          SONNET_MAX_INPUT_TOKENS,
         );
-        const prompt = candidateModelId.toLowerCase().includes("claude-sonnet")
-          ? assertSonnetInputTokenGuard(
-              batchPrompt,
-              candidateModelId,
-              SONNET_MAX_INPUT_TOKENS,
-            ).truncatedPromptText
-          : batchPrompt;
+        if (budgetedPrompt.wasTrimmed) {
+          anyBatchWasBudgeted = true;
+          anySonnetPromptTrimmed = true;
+        }
+        const prompt = budgetedPrompt.prompt;
 
-        return await generateObject({
-          model: candidate,
-          schema: llmStudyOutputSchema,
-          system: ingestionSystemPrompt,
-          prompt,
-          temperature: MCQ_GENERATION_TEMPERATURE,
-          topP: MCQ_GENERATION_TOP_P,
-          abortSignal: combinedSignal,
-          maxRetries: 0,
-          maxOutputTokens: (candidate as any).provider?.includes("groq")
-            ? 4_096
-            : maxOutputTokens,
-        });
+        const traceMeta = {
+          role: "quiz_generator" as const,
+          slug: candidateModelId || name || "unknown",
+          attempt: idx + 1,
+          ...(idx > 0 && lastError
+            ? {
+                failoverReason: String(
+                  (lastError as any)?.code ||
+                    (lastError as any)?.name ||
+                    "PRIMARY_FAILED",
+                ),
+              }
+            : {}),
+          tier: effectiveOptions.tier,
+        };
+
+        const res = await withSameSlugRetry(
+          () =>
+            traceLlmCall(
+              traceMeta,
+              () =>
+                generateObject({
+                  model: candidate,
+                  schema: llmStudyOutputSchema,
+                  system: ingestionSystemPrompt,
+                  prompt,
+                  temperature: MCQ_GENERATION_TEMPERATURE,
+                  topP: MCQ_GENERATION_TOP_P,
+                  abortSignal: combinedSignal,
+                  maxRetries: 0,
+                  maxOutputTokens: (candidate as any).provider?.includes("groq")
+                    ? 4_096
+                    : maxOutputTokens,
+                  experimental_telemetry: buildAiTelemetry(traceMeta),
+                }),
+              (result) =>
+                extractQuestionLlmUsage(
+                  result,
+                  candidateModelId || name || null,
+                ),
+            ),
+          {
+            maxRetries: 1,
+            signal: combinedSignal,
+            deadline,
+            slug: candidateModelId,
+          },
+        );
+        await recordSlugSuccess(candidateModelId);
+        return {
+          res,
+          candidateModelId: candidateModelId || name,
+        };
       } catch (err: any) {
         lastError = err;
+        if (!signal.aborted) {
+          await recordSlugFailure(candidateModelId, err);
+        }
+        if (signal.aborted) {
+          break;
+        }
         const errMsg = err?.message || String(err);
-        if (i < candidateModels.length - 1) {
+        if (idx < activeCandidates.length - 1) {
           console.warn(
-            `[generateQuestions] ${name} failed (${errMsg}). Instant auto-failover to ${candidateModels[i + 1].name}...`,
+            `[generateQuestions] ${name} failed (${errMsg}). Instant auto-failover to ${activeCandidates[idx + 1].name}...`,
           );
         } else {
           console.error(
-            `[generateQuestions] All ${candidateModels.length} candidate AI models failed. Final error:`,
+            `[generateQuestions] All ${activeCandidates.length} candidate AI models failed. Final error:`,
             errMsg,
           );
         }
@@ -1862,9 +2507,10 @@ export async function generateQuestions(
 
     const batchResults = fulfilled.map((r) => r.value);
 
-    const batchProvenances = batchResults.map((r) => extractOpenRouterProvenance(r));
-    for (const res of batchResults) {
-      const inputTokens = (res.usage as any)?.inputTokens ?? (res.usage as any)?.promptTokens;
+    for (const batch of batchResults) {
+      const inputTokens =
+        (batch.res.usage as any)?.inputTokens ??
+        (batch.res.usage as any)?.promptTokens;
       if (typeof inputTokens === "number" && inputTokens > HAIKU_TOKEN_CLIFF_THRESHOLD) {
         console.warn(
           `[TokenCliffWarning] Prompt input tokens (${inputTokens.toLocaleString()}) exceeded 90K token limit. You need to buy a Cram Pass or upgrade to Pro plan to proceed (Claude Haiku 5.5 has a 5x price cliff at 100K ($0.10/$0.50 -> $0.50/$2.50)).`,
@@ -1875,46 +2521,56 @@ export async function generateQuestions(
     const overGenTarget = computeOverGeneratedCount(options.questionCount);
     let rawObject: GeneratedStudyObject =
       batchResults.length === 1
-        ? batchResults[0].object
+        ? batchResults[0].res.object
         : mergeAndDeduplicateBatches(
-            batchResults.map((r) => r.object),
+            batchResults.map((r) => r.res.object),
             overGenTarget,
           );
 
     let fellBackToVariants = false;
     if (rawObject.questions.length === 0 && options.mode === "exact") {
-      console.warn(
-        "[generateQuestions] No verbatim MCQs found for mode=exact. Automatically falling back to mode=variants for lecture slides.",
-      );
-      const fallbackOptions = { ...options, mode: "variants" as const };
-      const fallbackSettled = await Promise.allSettled(
-        batchCounts.map((count, idx) =>
-          runBatch(
-            sourcePartitions[idx],
-            count,
-            idx,
-            batchCounts.length,
-            fallbackOptions,
+      if (!deadline.hasTimeForFallback()) {
+        console.warn(
+          `[generateQuestions] Skipping exact -> variants fallback: remaining deadline budget (${deadline.remainingMs()}ms) below floor (${MIN_FALLBACK_REMAINING_MS}ms).`,
+        );
+      } else {
+        console.warn(
+          "[generateQuestions] No verbatim MCQs found for mode=exact. Automatically falling back to mode=variants for lecture slides.",
+        );
+        const fallbackOptions = { ...options, mode: "variants" as const };
+        const fallbackSettled = await Promise.allSettled(
+          batchCounts.map((count, idx) =>
+            runBatch(
+              sourcePartitions[idx],
+              count,
+              idx,
+              batchCounts.length,
+              fallbackOptions,
+            ),
           ),
-        ),
-      );
-      const fallbackFulfilled = fallbackSettled.filter(
-        (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof runBatch>>> =>
-          r.status === "fulfilled",
-      );
-      if (fallbackFulfilled.length > 0) {
-        fellBackToVariants = true;
-        const fallbackResults = fallbackFulfilled.map((r) => r.value);
-        rawObject =
-          fallbackResults.length === 1
-            ? fallbackResults[0].object
-            : mergeAndDeduplicateBatches(
-                fallbackResults.map((r) => r.object),
-                overGenTarget,
-              );
-        batchResults.push(...fallbackResults);
+        );
+        const fallbackFulfilled = fallbackSettled.filter(
+          (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof runBatch>>> =>
+            r.status === "fulfilled",
+        );
+        if (fallbackFulfilled.length > 0) {
+          fellBackToVariants = true;
+          const fallbackResults = fallbackFulfilled.map((r) => r.value);
+          rawObject =
+            fallbackResults.length === 1
+              ? fallbackResults[0].res.object
+              : mergeAndDeduplicateBatches(
+                  fallbackResults.map((r) => r.res.object),
+                  overGenTarget,
+                );
+          batchResults.push(...fallbackResults);
+        }
       }
     }
+
+    const batchProvenances = batchResults.map((r) =>
+      extractOpenRouterProvenance(r.res),
+    );
 
     // Resolve optional cross-family blind verifier
     const explicitVerifier =
@@ -2005,6 +2661,7 @@ export async function generateQuestions(
 
       const actualGeneratorSlug =
         batchProvenances.find((p) => p.servedModel)?.servedModel ||
+        batchResults.find((b) => b.candidateModelId)?.candidateModelId ||
         (typeof (resolvedModel as any)?.modelId === "string"
           ? (resolvedModel as any).modelId
           : undefined);
@@ -2020,6 +2677,8 @@ export async function generateQuestions(
         skipSolverComputed,
         allowUnconfiguredSkip: true,
         allowFallbacks: !isLanguageModelInstance(explicitVerifier),
+        signal,
+        deadline,
       });
 
       if (verifyRes) {
@@ -2059,8 +2718,9 @@ export async function generateQuestions(
       );
     }
     if (
-      anyBatchWasBudgeted &&
-      validated.pack.questions.length < options.questionCount
+      anySonnetPromptTrimmed ||
+      (anyBatchWasBudgeted &&
+        validated.pack.questions.length < options.questionCount)
     ) {
       validated.warnings.push(
         "Document was large; questions were synthesized from key conceptual sections to fit AI rate limits.",
@@ -2069,14 +2729,14 @@ export async function generateQuestions(
 
     const sumTokens = (
       selector: (
-        u: (typeof batchResults)[number]["usage"],
+        u: (typeof batchResults)[number]["res"]["usage"],
       ) => number | undefined,
       extra = 0,
     ) => {
       let sum = extra;
       let hasAny = extra > 0;
-      for (const res of batchResults) {
-        const val = selector(res.usage);
+      for (const batch of batchResults) {
+        const val = selector(batch.res.usage);
         if (typeof val === "number") {
           sum += val;
           hasAny = true;
@@ -2087,6 +2747,7 @@ export async function generateQuestions(
 
     const servedGeneratorModel =
       batchProvenances.find((p) => p.servedModel)?.servedModel ||
+      batchResults.find((b) => b.candidateModelId)?.candidateModelId ||
       (typeof (resolvedModel as any)?.modelId === "string"
         ? (resolvedModel as any).modelId
         : "unknown");
@@ -2096,24 +2757,76 @@ export async function generateQuestions(
       servedVerifierModel,
     );
 
-    const generatorCostUsd = batchProvenances.reduce(
-      (acc, p) => acc + (p.costUsd || 0),
-      0,
-    );
+    const generatorCostUsd = batchResults.reduce((acc, batch, idx) => {
+      const provenance = batchProvenances[idx];
+      if (provenance && provenance.costUsd > 0) {
+        return acc + provenance.costUsd;
+      }
+      const rawUsage = batch.res.usage as
+        | {
+            inputTokens?: number;
+            outputTokens?: number;
+            totalTokens?: number;
+            promptTokens?: number;
+            completionTokens?: number;
+          }
+        | undefined;
+      const inputTokens = rawUsage?.inputTokens ?? rawUsage?.promptTokens;
+      const outputTokens = rawUsage?.outputTokens ?? rawUsage?.completionTokens;
+      const totalTokens =
+        rawUsage?.totalTokens ??
+        (typeof inputTokens === "number" || typeof outputTokens === "number"
+          ? (inputTokens ?? 0) + (outputTokens ?? 0)
+          : undefined);
+      const hasTokenUsage =
+        (typeof inputTokens === "number" && inputTokens > 0) ||
+        (typeof outputTokens === "number" && outputTokens > 0) ||
+        (typeof totalTokens === "number" && totalTokens > 0);
+      if (!hasTokenUsage) {
+        return acc;
+      }
+      const modelSlug =
+        provenance?.servedModel ||
+        batch.candidateModelId ||
+        (typeof (resolvedModel as any)?.modelId === "string"
+          ? (resolvedModel as any).modelId
+          : undefined);
+      return (
+        acc +
+        estimateModelCostUsd(modelSlug, {
+          inputTokens,
+          outputTokens,
+          totalTokens,
+        })
+      );
+    }, 0);
     const totalCostUsd = Number(
-      (generatorCostUsd + (typeof verifierCostUsd === "number" ? verifierCostUsd : 0)).toFixed(6),
+      (
+        generatorCostUsd +
+        (typeof verifierCostUsd === "number" ? verifierCostUsd : 0) +
+        distillerCostUsd
+      ).toFixed(6),
     );
 
     console.log(
-      `[AI Pipeline] Returned models: generator=${servedGeneratorModel}, verifier=${servedVerifierModel || "none"}. Pipeline version: ${pipelineVersion}. Total cost USD: $${totalCostUsd.toFixed(6)}`,
+      `[AI Pipeline] Returned models: generator=${servedGeneratorModel}, verifier=${servedVerifierModel || "none"}${servedDistillerModel ? `, distiller=${servedDistillerModel}` : ""}. Pipeline version: ${pipelineVersion}. Total cost USD: $${totalCostUsd.toFixed(6)}`,
     );
 
     return {
       ...validated,
       usage: {
-        inputTokens: sumTokens((u) => u.inputTokens, verifierInputTokens),
-        outputTokens: sumTokens((u) => u.outputTokens, verifierOutputTokens),
-        totalTokens: sumTokens((u) => u.totalTokens, verifierTotalTokens),
+        inputTokens: sumTokens(
+          (u) => u.inputTokens,
+          verifierInputTokens + distillerInputTokens,
+        ),
+        outputTokens: sumTokens(
+          (u) => u.outputTokens,
+          verifierOutputTokens + distillerOutputTokens,
+        ),
+        totalTokens: sumTokens(
+          (u) => u.totalTokens,
+          verifierTotalTokens + distillerTotalTokens,
+        ),
       },
       pipelineVersion,
       servedModel: servedGeneratorModel,

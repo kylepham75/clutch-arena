@@ -1,8 +1,25 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const { mockGenerateObject } = vi.hoisted(() => ({
+  mockGenerateObject: vi.fn(),
+}));
+
+vi.mock("ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("ai")>();
+  return {
+    ...actual,
+    generateObject: mockGenerateObject,
+  };
+});
+
+import { APICallError, type LanguageModel } from "ai";
 import {
   ensureBlueprintArtifactOwnership,
   buildDeterministicBlueprintFallback,
   planDocumentBlueprint,
+  runWithModelFailover,
   ensureSectionDraftFormulaCoverage,
   buildDeterministicSectionDraft,
   writeSectionDraftsParallel,
@@ -10,6 +27,11 @@ import {
   compileNoteDocument,
   renderDocumentMarkdown,
 } from "@/lib/ai/note-compiler";
+import {
+  CIRCUIT_BREAKER_FAILURE_THRESHOLD,
+  recordSlugFailure,
+  resetCircuitBreakerForTests,
+} from "@/lib/ai/resilience";
 import {
   type AcceptedFormula,
   type BlueprintSectionPlan,
@@ -1004,5 +1026,240 @@ describe("Deterministic Document Compiler", () => {
     // Verify rawMarkdown generation
     expect(result.clutchNote.rawMarkdown).toContain("# STOCK VALUATION");
     expect(result.clutchNote.rawMarkdown).toContain("## A. MÔ HÌNH ĐỊNH GIÁ");
+  });
+});
+
+describe("Resilience: Same-Slug Retry & Circuit Breaker", () => {
+  const primaryModel = { modelId: "test/primary-model" } as unknown as LanguageModel;
+  const fallbackModel = { modelId: "test/fallback-model" } as unknown as LanguageModel;
+
+  const make429Error = () =>
+    new APICallError({
+      message: "Rate limit exceeded",
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode: 429,
+      isRetryable: true,
+    });
+
+  const make503Error = () =>
+    new APICallError({
+      message: "Service unavailable",
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode: 503,
+      isRetryable: true,
+    });
+
+  beforeEach(() => {
+    resetCircuitBreakerForTests();
+    mockGenerateObject.mockReset();
+  });
+
+  afterEach(() => {
+    resetCircuitBreakerForTests();
+  });
+
+  it("retries once on a transient 429 APICallError on the same model in runWithModelFailover and planDocumentBlueprint without failing over", async () => {
+    const fn = vi
+      .fn<(model: LanguageModel) => Promise<string>>()
+      .mockRejectedValueOnce(make429Error())
+      .mockResolvedValueOnce("ok-same-model");
+
+    const failoverResult = await runWithModelFailover(
+      [primaryModel, fallbackModel],
+      fn,
+    );
+
+    expect(failoverResult).toBe("ok-same-model");
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(fn).toHaveBeenNthCalledWith(1, primaryModel);
+    expect(fn).toHaveBeenNthCalledWith(2, primaryModel);
+
+    resetCircuitBreakerForTests();
+
+    const llmBlueprint: DocumentBlueprint = {
+      title: "LLM RESILIENT BLUEPRINT",
+      subject: "Finance",
+      primaryLanguage: "bilingual",
+      executiveSummary: "Tóm tắt từ LLM.",
+      sections: [
+        {
+          id: "sec-a-1",
+          letter: "A",
+          titleVi: "A. MÔ HÌNH ĐỊNH GIÁ",
+          sourceSlides: [1],
+          requiredFormulaIds: [],
+          requiredAtomIds: [],
+          symbolScopeId: "sec-a",
+          targetBlockBudget: 4,
+        },
+      ],
+      glossary: [],
+    };
+
+    mockGenerateObject
+      .mockRejectedValueOnce(make429Error())
+      .mockResolvedValueOnce({ object: llmBlueprint });
+
+    const blueprint = await planDocumentBlueprint({
+      fileName: "Resilience.pptx",
+      totalSlideCount: 1,
+      includedSlides: [
+        {
+          slide: 1,
+          label: "Slide 1: Intro",
+          tags: ["CONCEPT"],
+          disposition: "INCLUDE",
+          reason: "Core",
+          requiresVisionAdjudication: false,
+          extractedRecipeSteps: [],
+          cleanedText: "Valuation overview",
+        },
+      ],
+      acceptedFormulas: [],
+      atoms: [],
+      model: primaryModel,
+      fallbackModels: [fallbackModel],
+    });
+
+    expect(blueprint.title).toBe("LLM RESILIENT BLUEPRINT");
+    expect(mockGenerateObject).toHaveBeenCalledTimes(2);
+    expect(mockGenerateObject.mock.calls[0][0].model).toBe(primaryModel);
+    expect(mockGenerateObject.mock.calls[1][0].model).toBe(primaryModel);
+    expect(mockGenerateObject.mock.calls[0][0].maxRetries).toBe(0);
+  });
+
+  it("skips an unhealthy primary model with an open circuit breaker in runWithModelFailover and planDocumentBlueprint", async () => {
+    for (let i = 0; i < CIRCUIT_BREAKER_FAILURE_THRESHOLD; i += 1) {
+      await recordSlugFailure("test/primary-model", make503Error());
+    }
+
+    const fn = vi
+      .fn<(model: LanguageModel) => Promise<string>>()
+      .mockResolvedValueOnce("ok-fallback");
+
+    const failoverResult = await runWithModelFailover(
+      [primaryModel, fallbackModel],
+      fn,
+    );
+
+    expect(failoverResult).toBe("ok-fallback");
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith(fallbackModel);
+
+    const llmBlueprint: DocumentBlueprint = {
+      title: "FALLBACK CIRCUIT BLUEPRINT",
+      subject: "Finance",
+      primaryLanguage: "bilingual",
+      executiveSummary: "Tóm tắt từ fallback.",
+      sections: [
+        {
+          id: "sec-a-1",
+          letter: "A",
+          titleVi: "A. NỘI DUNG CHÍNH",
+          sourceSlides: [1],
+          requiredFormulaIds: [],
+          requiredAtomIds: [],
+          symbolScopeId: "sec-a",
+          targetBlockBudget: 4,
+        },
+      ],
+      glossary: [],
+    };
+
+    mockGenerateObject.mockResolvedValueOnce({ object: llmBlueprint });
+
+    const blueprint = await planDocumentBlueprint({
+      fileName: "CircuitOpen.pptx",
+      totalSlideCount: 1,
+      includedSlides: [
+        {
+          slide: 1,
+          label: "Slide 1: Core",
+          tags: ["CONCEPT"],
+          disposition: "INCLUDE",
+          reason: "Core",
+          requiresVisionAdjudication: false,
+          extractedRecipeSteps: [],
+          cleanedText: "Core content",
+        },
+      ],
+      acceptedFormulas: [],
+      atoms: [],
+      model: primaryModel,
+      fallbackModels: [fallbackModel],
+    });
+
+    expect(blueprint.title).toBe("FALLBACK CIRCUIT BLUEPRINT");
+    expect(mockGenerateObject).toHaveBeenCalledTimes(1);
+    expect(mockGenerateObject.mock.calls[0][0].model).toBe(fallbackModel);
+  });
+
+  it("writeSectionDraftsParallel retries once on a transient 429 on the same model before falling back", async () => {
+    const blueprint: DocumentBlueprint = {
+      title: "SECTION RETRY TEST",
+      subject: "Finance",
+      primaryLanguage: "bilingual",
+      executiveSummary: "Summary",
+      sections: [
+        {
+          id: "sec-a-1",
+          letter: "A",
+          titleVi: "A. MỤC TIÊU",
+          sourceSlides: [1],
+          requiredFormulaIds: [],
+          requiredAtomIds: [],
+          symbolScopeId: "sec-a",
+          targetBlockBudget: 4,
+        },
+      ],
+      glossary: [],
+    };
+
+    const fallbackDraft: SectionDraft = {
+      id: "sec-a-1",
+      letter: "A",
+      titleVi: "A. MỤC TIÊU",
+      sourceSlides: [1],
+      blocks: [
+        {
+          id: "sec-a-1-fb",
+          kind: "intuition",
+          heading: "Fallback LLM Heading",
+          text: "Nội dung được viết từ fallback model sau khi retry primary.",
+          slideCitations: [1],
+          supportAtomIds: [],
+          supportMode: "faithful_paraphrase",
+          formulaRefs: [],
+          symbolBindingIds: [],
+        },
+      ],
+    };
+
+    mockGenerateObject
+      .mockRejectedValueOnce(make429Error())
+      .mockRejectedValueOnce(make429Error())
+      .mockResolvedValueOnce({ object: fallbackDraft });
+
+    const drafts = await writeSectionDraftsParallel({
+      fileName: "RetryDeck.pptx",
+      blueprint,
+      slides: [{ slide: 1, label: "Slide 1", text: "Core valuation text" }],
+      acceptedFormulas: [],
+      atoms: [],
+      symbolBindings: [],
+      model: primaryModel,
+      fallbackModels: [fallbackModel],
+      concurrency: 1,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0].blocks[0].heading).toBe("Fallback LLM Heading");
+    expect(mockGenerateObject).toHaveBeenCalledTimes(3);
+    expect(mockGenerateObject.mock.calls[0][0].model).toBe(primaryModel);
+    expect(mockGenerateObject.mock.calls[1][0].model).toBe(primaryModel);
+    expect(mockGenerateObject.mock.calls[2][0].model).toBe(fallbackModel);
+    expect(mockGenerateObject.mock.calls[0][0].maxRetries).toBe(0);
   });
 });

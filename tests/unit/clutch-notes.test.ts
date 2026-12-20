@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
@@ -12,6 +12,8 @@ import {
   clutchNoteSchema,
   extractionSchema,
   synthesisSchema,
+  documentBlueprintSchema,
+  sectionDraftSchema,
   formulaLedgerEntrySchema,
   groundedBulletSchema,
   type NoteSection,
@@ -43,9 +45,24 @@ import {
 import {
   getSafeOpenRouterReasoningEffort,
 } from "@/lib/notes/formula-inventory";
+import {
+  runWithModelFailover,
+  writeSectionDraftsParallel,
+} from "@/lib/ai/note-compiler";
+import * as providerModule from "@/lib/ai/provider";
+import * as verificationGateModule from "@/lib/notes/verification-gate";
 import { verifyFormulaCoverage } from "@/lib/notes/deterministic-verifiers";
 import { SAMPLE_CLUTCH_NOTE } from "@/lib/notes/sample-note";
-import { CLUTCH_NOTES_SYSTEM_PROMPT, buildNotesPrompt } from "@/lib/ai/prompts-notes";
+import {
+  CLUTCH_NOTES_SYSTEM_PROMPT,
+  SECTION_WRITER_SYSTEM_PROMPT,
+  buildNotesPrompt,
+} from "@/lib/ai/prompts-notes";
+import { resetCircuitBreakerForTests } from "@/lib/ai/resilience";
+
+beforeEach(() => {
+  resetCircuitBreakerForTests();
+});
 
 function createTestSection(
   partial: Partial<NoteSection> & Pick<NoteSection, "id" | "letter" | "titleVi">,
@@ -69,6 +86,48 @@ function createTestFormula(
     name: "",
     variables: [],
     ...partial,
+  };
+}
+
+function createMockGateResult(
+  sections: NoteSection[],
+  overrides?: {
+    placedFormulaIds?: string[];
+    uncapturedFormulaIds?: string[];
+    totalLedgerFormulas?: number;
+  },
+): verificationGateModule.VerificationGateResult {
+  const placed = overrides?.placedFormulaIds ?? [];
+  const uncaptured = overrides?.uncapturedFormulaIds ?? [];
+  const total = overrides?.totalLedgerFormulas ?? placed.length + uncaptured.length;
+  const hasUncaptured = uncaptured.length > 0;
+  return {
+    sections,
+    verification: {
+      status: hasUncaptured ? "marked" : "passed",
+      repairAttempted: false,
+      coverageRatio: total > 0 ? placed.length / total : 1,
+      totalLedgerFormulas: total,
+      placedFormulaIds: placed,
+      uncapturedFormulaIds: uncaptured,
+      omittedByRuleFormulaIds: [],
+      unsupportedClaimsRemoved: 0,
+      needsReviewCount: hasUncaptured ? uncaptured.length : 0,
+      contradictedFormulaCount: 0,
+      evidenceMatchRatio: 1,
+      numberGroundingPassed: true,
+      ungroundedNumbers: [],
+      symbolGroundingPassed: true,
+      ungroundedSymbols: [],
+      claimVerdicts: [],
+      formulaResults: [],
+      divergenceNotices: [],
+      warnings: [],
+    },
+    repairAttempted: false,
+    contradictedFormulaCount: 0,
+    needsReviewCount: hasUncaptured ? uncaptured.length : 0,
+    unsupportedClaimsRemoved: 0,
   };
 }
 
@@ -2106,7 +2165,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
       expect(coverage.coverageRatio).toBe(1);
     });
 
-    it("blocks Sonnet in generateClutchNote and uses only Haiku 5.5 / DeepSeek V4.1 Flash / Gemini 2.5 Flash with reasoning effort 'none'", async () => {
+    it("blocks Sonnet in generateClutchNote and uses only Haiku 5.5 / DeepSeek V4.1 Flash / GPT-5 Nano with reasoning effort 'none'", async () => {
       expect(
         getSafeOpenRouterReasoningEffort({ modelId: "anthropic/claude-sonnet-5.5" }),
       ).toBe("low");
@@ -2115,12 +2174,12 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
       ).toBe("none");
       expect(
         getSafeOpenRouterReasoningEffort({
-          modelId: "deepseek/deepseek-v4.1-flash-1017",
+          modelId: "deepseek/deepseek-v4.1-flash-1214",
         }),
       ).toBe("none");
       expect(
         getSafeOpenRouterReasoningEffort({
-          modelId: "google/gemini-2.5-flash",
+          modelId: "openai/gpt-5-nano",
         }),
       ).toBe("none");
 
@@ -2555,6 +2614,694 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
           process.env.OPENROUTER_API_KEY = prevOpenRouterKey;
         }
       }
+    });
+
+    it("routes extractor/planner/writer to injected models in compileClutchNoteV2 and fails over to escalationModel when planner or writer fails", async () => {
+      vi.mocked(generateObject).mockReset();
+
+      // Verify runWithModelFailover helper behavior directly
+      await expect(runWithModelFailover([], async () => "ok")).rejects.toThrow(
+        /at least one model/i,
+      );
+      const errFirst = new Error("first failed");
+      const errSecond = new Error("second failed");
+      await expect(
+        runWithModelFailover(
+          [{ modelId: "m1" } as any, { modelId: "m2" } as any],
+          async (m) => {
+            throw (m as any).modelId === "m1" ? errFirst : errSecond;
+          },
+        ),
+      ).rejects.toBe(errSecond);
+
+      const extractorModel = {
+        modelId: "deepseek/deepseek-v4.1-flash-1214",
+        tag: "extractor",
+      } as any;
+      const plannerModel = {
+        modelId: "anthropic/claude-haiku-5.5",
+        tag: "planner",
+      } as any;
+      const writerModel = {
+        modelId: "anthropic/claude-haiku-5.5",
+        tag: "writer",
+      } as any;
+      const escalationModel = {
+        modelId: "openai/gpt-5-nano",
+        tag: "escalation",
+      } as any;
+
+      const observedCalls: Array<{ tag?: string; modelId?: string; phase: string }> = [];
+
+      vi.mocked(generateObject).mockImplementation(async (args: any) => {
+        const activeModel = args?.model;
+        if (args?.schema === extractionSchema) {
+          observedCalls.push({
+            tag: activeModel?.tag,
+            modelId: activeModel?.modelId,
+            phase: "extractor",
+          });
+          return {
+            object: {
+              formulas: [
+                {
+                  slide: 1,
+                  raw: "P0 = D1 / (R - g)",
+                  latex: "P_0 = \\frac{D_1}{R - g}",
+                  label: "Gordon Growth",
+                  variables: [
+                    { symbol: "P_0", definition: "Current stock price" },
+                    { symbol: "D_1", definition: "Next period dividend" },
+                    { symbol: "R", definition: "Required return" },
+                    { symbol: "g", definition: "Dividend growth rate" },
+                  ],
+                  evidence: "Gordon constant growth model P_0 = D_1 / (R - g)",
+                  isExerciseOnly: false,
+                },
+              ],
+              claims: [
+                {
+                  slide: 1,
+                  topic: "Stock Valuation",
+                  claim: "Constant dividend growth valuation uses the Gordon model.",
+                  evidence: "Gordon constant growth model P_0 = D_1 / (R - g)",
+                },
+              ],
+            },
+          } as any;
+        }
+
+        if (args?.schema === documentBlueprintSchema) {
+          observedCalls.push({
+            tag: activeModel?.tag,
+            modelId: activeModel?.modelId,
+            phase: "planner",
+          });
+          if (activeModel === plannerModel) {
+            throw new Error("Primary planner failed");
+          }
+          return {
+            object: {
+              title: "CHAPTER 9: STOCK VALUATION",
+              subject: "Corporate Finance",
+              primaryLanguage: "bilingual",
+              executiveSummary: "Constant dividend growth valuation summary.",
+              sections: [
+                {
+                  id: "sec-a-1",
+                  letter: "A",
+                  titleVi: "A. MÔ HÌNH TĂNG TRƯỞNG ĐỀU",
+                  titleEn: "Constant Growth Model",
+                  sourceSlides: [1],
+                  requiredFormulaIds: ["F1"],
+                  requiredAtomIds: [],
+                  symbolScopeId: "sec-a",
+                  targetBlockBudget: 4,
+                },
+              ],
+              glossary: [],
+            },
+            usage: { totalTokens: 120 },
+            providerMetadata: { openrouter: { usage: { cost: 0.0005 } } },
+            response: { modelId: "openai/gpt-5-nano" },
+          } as any;
+        }
+
+        if (args?.schema === sectionDraftSchema) {
+          observedCalls.push({
+            tag: activeModel?.tag,
+            modelId: activeModel?.modelId,
+            phase: "writer",
+          });
+          if (activeModel === writerModel) {
+            throw new Error("Primary writer failed");
+          }
+          return {
+            object: {
+              id: "sec-a-1",
+              letter: "A",
+              titleVi: "A. MÔ HÌNH TĂNG TRƯỞNG ĐỀU",
+              titleEn: "Constant Growth Model",
+              sourceSlides: [1],
+              blocks: [
+                {
+                  id: "sec-a-1-block-f1",
+                  kind: "case",
+                  heading: "Gordon Growth Model",
+                  text: "Áp dụng mô hình Gordon Growth (Slide 1).",
+                  slideCitations: [1],
+                  supportAtomIds: [],
+                  supportMode: "faithful_paraphrase",
+                  formulaRefs: ["F1"],
+                  symbolBindingIds: [],
+                },
+              ],
+            },
+            usage: { totalTokens: 280 },
+            providerMetadata: { openrouter: { usage: { cost: 0.001 } } },
+          } as any;
+        }
+
+        throw new Error("Unexpected generateObject call");
+      });
+
+      const onTelemetry = vi.fn();
+      const compiled = await compileClutchNoteV2({
+        fileName: "Gordon_Growth.pptx",
+        slideCount: 1,
+        sources: [
+          {
+            id: "slide-1",
+            label: "Slide 1",
+            text: "Gordon constant growth model P_0 = D_1 / (R - g).",
+          },
+        ],
+        extractorModel,
+        plannerModel,
+        modelOverride: writerModel,
+        escalationModel,
+        onTelemetry,
+      });
+
+      expect(observedCalls).toEqual([
+        { tag: "extractor", modelId: "deepseek/deepseek-v4.1-flash-1214", phase: "extractor" },
+        { tag: "planner", modelId: "anthropic/claude-haiku-5.5", phase: "planner" },
+        { tag: "escalation", modelId: "openai/gpt-5-nano", phase: "planner" },
+        { tag: "writer", modelId: "anthropic/claude-haiku-5.5", phase: "writer" },
+        { tag: "escalation", modelId: "openai/gpt-5-nano", phase: "writer" },
+      ]);
+      expect(compiled.placedFormulaIds).toContain("F1");
+      expect(onTelemetry).toHaveBeenCalledWith({
+        totalTokens: 400,
+        costUsd: 0.0015,
+        servedModel: "openai/gpt-5-nano",
+      });
+    });
+
+    it("triggers bounded writer escalation (max 1) when uncapturedFormulaIds > 0 and keeps escalated note when formula capture improves", async () => {
+      vi.mocked(generateObject).mockReset();
+
+      const extractorModel = {
+        modelId: "deepseek/deepseek-v4.1-flash-1214",
+        tag: "extractor",
+      } as any;
+      const plannerModel = {
+        modelId: "anthropic/claude-haiku-5.5",
+        tag: "planner",
+      } as any;
+      const writerModel = {
+        modelId: "anthropic/claude-haiku-5.5",
+        tag: "writer",
+      } as any;
+      const criticModel = {
+        modelId: "deepseek/deepseek-v4.1-flash-1214",
+        tag: "critic",
+      } as any;
+      const escalationModel = {
+        modelId: "openai/gpt-5-nano",
+        tag: "escalation",
+      } as any;
+
+      const ledger: FormulaLedgerEntry[] = [
+        {
+          id: "F1",
+          slide: 1,
+          raw: "P_0 = \\frac{D_1}{R - g}",
+          latex: "P_0 = \\frac{D_1}{R - g}",
+          origin: "omml",
+          confidence: 0.95,
+          variables: [{ symbol: "P_0", definition: "Stock price" }],
+        },
+        {
+          id: "F2",
+          slide: 1,
+          raw: "P_0 = \\frac{D}{R}",
+          latex: "P_0 = \\frac{D}{R}",
+          origin: "omml",
+          confidence: 0.95,
+          variables: [{ symbol: "D", definition: "Constant dividend" }],
+        },
+      ];
+
+      const writerCalls: string[] = [];
+      let passCount = 0;
+
+      vi.mocked(generateObject).mockImplementation(async (args: any) => {
+        const activeModel = args?.model;
+        if (args?.schema === documentBlueprintSchema) {
+          return {
+            object: {
+              title: "CHAPTER 9: STOCK VALUATION",
+              subject: "Corporate Finance",
+              primaryLanguage: "bilingual",
+              executiveSummary: "Valuation summary.",
+              sections: [
+                {
+                  id: "sec-a-1",
+                  letter: "A",
+                  titleVi: "A. ĐỊNH GIÁ CỔ PHIẾU",
+                  titleEn: "Stock Valuation",
+                  sourceSlides: [1],
+                  requiredFormulaIds: ["F1", "F2"],
+                  requiredAtomIds: [],
+                  symbolScopeId: "sec-a",
+                  targetBlockBudget: 4,
+                },
+              ],
+              glossary: [],
+            },
+            usage: { totalTokens: 50 },
+            providerMetadata: { openrouter: { usage: { cost: 0.0005 } } },
+          } as any;
+        }
+
+        if (args?.schema === sectionDraftSchema) {
+          writerCalls.push(activeModel?.tag || activeModel?.modelId);
+          const isEscalatedPass = activeModel === escalationModel;
+          return {
+            object: {
+              id: "sec-a-1",
+              letter: "A",
+              titleVi: isEscalatedPass
+                ? "A. ĐỊNH GIÁ CỔ PHIẾU (ESCALATED)"
+                : "A. ĐỊNH GIÁ CỔ PHIẾU (PRIMARY)",
+              titleEn: "Stock Valuation",
+              sourceSlides: [1],
+              blocks: [
+                {
+                  id: "sec-a-1-block-f1",
+                  kind: "case",
+                  heading: isEscalatedPass ? "Escalated Capture" : "Primary Capture",
+                  text: "Công thức định giá cổ phiếu (Slide 1).",
+                  slideCitations: [1],
+                  supportAtomIds: [],
+                  supportMode: "faithful_paraphrase",
+                  formulaRefs: isEscalatedPass ? ["F1", "F2"] : ["F1"],
+                  symbolBindingIds: [],
+                },
+              ],
+            },
+            usage: { totalTokens: isEscalatedPass ? 200 : 100 },
+            providerMetadata: {
+              openrouter: { usage: { cost: isEscalatedPass ? 0.002 : 0.001 } },
+            },
+          } as any;
+        }
+
+        throw new Error("Unexpected generateObject call");
+      });
+
+      const gateSpy = vi
+        .spyOn(verificationGateModule, "runVerificationGate")
+        .mockImplementation(async (gateInput) => {
+          passCount += 1;
+          const isFirst = passCount === 1;
+          return createMockGateResult(gateInput.sections, {
+            totalLedgerFormulas: 2,
+            placedFormulaIds: isFirst ? ["F1"] : ["F1", "F2"],
+            uncapturedFormulaIds: isFirst ? ["F2"] : [],
+          });
+        });
+
+      try {
+        const onTelemetry = vi.fn();
+        const onCompiledHandout = vi.fn();
+        const note = await generateClutchNote({
+          fileName: "Escalation_Test.pptx",
+          slideCount: 1,
+          sources: [
+            {
+              id: "slide-1",
+              label: "Slide 1",
+              text: "P_0 = D_1 / (R - g) and P_0 = D / R.",
+            },
+          ],
+          formulaLedger: ledger,
+          useCompilerV2: true,
+          extractorModel,
+          plannerModel,
+          modelOverride: writerModel,
+          verifierModel: criticModel,
+          escalationModel,
+          maxRepairAttempts: 0,
+          onTelemetry,
+          onCompiledHandout,
+        });
+
+        expect(gateSpy).toHaveBeenCalledTimes(2);
+        expect(writerCalls).toEqual(["writer", "escalation"]);
+        expect(note.sections[0].titleVi).toContain("ESCALATED");
+        expect(note.verification?.uncapturedFormulaIds).toEqual([]);
+        expect(onCompiledHandout).toHaveBeenCalledTimes(1);
+        expect(onCompiledHandout.mock.calls[0][0].clutchNote.sections[0].titleVi).toContain(
+          "ESCALATED",
+        );
+        // Tokens & cost accumulated across both passes: (50 + 100) + (50 + 200) = 400 tokens
+        expect(onTelemetry).toHaveBeenCalledWith({
+          totalTokens: 400,
+          costUsd: 0.004,
+          servedModel: "openai/gpt-5-nano",
+        });
+
+        // Bounded at max 1 escalation attempt even if pass 2 still leaves uncaptured formulas
+        passCount = 0;
+        writerCalls.length = 0;
+        gateSpy.mockImplementation(async (gateInput) => {
+          passCount += 1;
+          return createMockGateResult(gateInput.sections, {
+            totalLedgerFormulas: 2,
+            placedFormulaIds: ["F1"],
+            uncapturedFormulaIds: ["F2"],
+          });
+        });
+
+        const keptPrimaryNote = await generateClutchNote({
+          fileName: "Escalation_Bounded_Test.pptx",
+          slideCount: 1,
+          sources: [
+            {
+              id: "slide-1",
+              label: "Slide 1",
+              text: "P_0 = D_1 / (R - g) and P_0 = D / R.",
+            },
+          ],
+          formulaLedger: ledger,
+          useCompilerV2: true,
+          extractorModel,
+          plannerModel,
+          modelOverride: writerModel,
+          verifierModel: criticModel,
+          escalationModel,
+          maxRepairAttempts: 0,
+        });
+
+        expect(gateSpy).toHaveBeenCalledTimes(4); // +2 calls (initial + max 1 escalation)
+        expect(writerCalls).toEqual(["writer", "escalation"]);
+        // Escalated pass did not strictly improve uncaptured count (1 < 1 false), so primary is kept
+        expect(keptPrimaryNote.sections[0].titleVi).toContain("PRIMARY");
+      } finally {
+        gateSpy.mockRestore();
+      }
+    });
+
+    it("calls getVerifierModel without allowSameFamily (rejecting Anthropic verifier overrides) while keeping repairModel on Haiku 5.5", async () => {
+      const prevOpenRouterKey = process.env.OPENROUTER_API_KEY;
+      process.env.OPENROUTER_API_KEY = "sk-or-v1-test-key";
+
+      const verifierSpy = vi.spyOn(providerModule, "getVerifierModel");
+      const gateSpy = vi
+        .spyOn(verificationGateModule, "runVerificationGate")
+        .mockImplementation(async (gateInput) =>
+          createMockGateResult(gateInput.sections, {
+            totalLedgerFormulas: 1,
+            placedFormulaIds: ["F1"],
+            uncapturedFormulaIds: [],
+          }),
+        );
+
+      try {
+        // Direct cross-family checks on getVerifierModel without allowSameFamily
+        expect(() =>
+          providerModule.getVerifierModel({
+            generatorSlug: "anthropic/claude-haiku-5.5",
+            modelOverride: "anthropic/claude-haiku-5.5",
+          }),
+        ).toThrow(/CROSS_FAMILY_VIOLATION|Anthropic|family/i);
+        expect(() =>
+          providerModule.getVerifierModel({
+            generatorSlug: "deepseek/deepseek-v4.1-flash-1214",
+          }),
+        ).toThrow(/CROSS_FAMILY_VIOLATION|family/i);
+
+        vi.mocked(generateObject).mockReset();
+        // Force deterministic blueprint/draft fallback in v2 while verifying verifier/repair routing
+        vi.mocked(generateObject).mockRejectedValue(new Error("skip llm draft in routing check"));
+
+        const ledger: FormulaLedgerEntry[] = [
+          {
+            id: "F1",
+            slide: 1,
+            raw: "P_0 = \\frac{D_1}{R - g}",
+            latex: "P_0 = \\frac{D_1}{R - g}",
+            origin: "omml",
+            confidence: 0.95,
+            variables: [],
+          },
+        ];
+
+        await generateClutchNote({
+          fileName: "Verifier_Repair_V2.pptx",
+          slideCount: 1,
+          sources: [
+            {
+              id: "slide-1",
+              label: "Slide 1",
+              text: "P_0 = D_1 / (R - g).",
+            },
+          ],
+          formulaLedger: ledger,
+          useCompilerV2: true,
+          modelOverride: { modelId: "openai/gpt-5-nano" } as any,
+          maxRepairAttempts: 1,
+        });
+
+        expect(verifierSpy).toHaveBeenCalledWith({
+          generatorSlug: "openai/gpt-5-nano",
+        });
+        expect(verifierSpy.mock.calls[0][0]).not.toHaveProperty("allowSameFamily", true);
+
+        const v2GateOptions = gateSpy.mock.calls[0][0].options;
+        expect((v2GateOptions?.verifierModel as any)?.modelId).toBe(
+          "deepseek/deepseek-v4.1-flash-1214",
+        );
+        expect((v2GateOptions?.repairModel as any)?.modelId).toBe("anthropic/claude-haiku-5.5");
+
+        // Also check legacy (non-v2) path resolves verifier without allowSameFamily and keeps repair on Haiku 5.5
+        verifierSpy.mockClear();
+        gateSpy.mockClear();
+        vi.mocked(generateObject).mockReset();
+        vi.mocked(generateObject).mockResolvedValueOnce({
+          object: {
+            title: "CHAPTER 9: STOCK VALUATION",
+            subject: "Corporate Finance",
+            estimatedDistilledPages: 2,
+            noiseReductionRate: 85,
+            executiveSummary: "Valuation summary.",
+            sections: [
+              {
+                letter: "A",
+                titleVi: "A. GORDON GROWTH",
+                coreStatement: "",
+                overview: "",
+                bullets: [
+                  {
+                    text: "Constant growth valuation formula",
+                    slide: 1,
+                    evidence: "P_0 = D_1 / (R - g).",
+                  },
+                ],
+                formulas: [
+                  {
+                    formulaRefs: ["F1"],
+                    derivedFrom: [],
+                    leadText: "",
+                    latex: "P_0 = \\frac{D_1}{R - g}",
+                    description: "",
+                    variables: [],
+                  },
+                ],
+                subSections: [],
+                takeaways: [],
+                sourceSlides: [1],
+              },
+            ],
+            omitted: [],
+          },
+        } as any);
+
+        await generateClutchNote({
+          fileName: "Verifier_Repair_V1.pptx",
+          slideCount: 1,
+          sources: [
+            {
+              id: "slide-1",
+              label: "Slide 1",
+              text: "P_0 = D_1 / (R - g).",
+            },
+          ],
+          formulaLedger: ledger,
+          useCompilerV2: false,
+          modelOverride: { modelId: "openai/gpt-5-nano" } as any,
+          maxRepairAttempts: 1,
+        });
+
+        expect(verifierSpy).toHaveBeenCalledWith({
+          generatorSlug: "openai/gpt-5-nano",
+        });
+        expect(verifierSpy.mock.calls[0][0]).not.toHaveProperty("allowSameFamily", true);
+
+        const v1GateOptions = gateSpy.mock.calls[0][0].options;
+        expect((v1GateOptions?.verifierModel as any)?.modelId).toBe(
+          "deepseek/deepseek-v4.1-flash-1214",
+        );
+        expect((v1GateOptions?.repairModel as any)?.modelId).toBe("anthropic/claude-haiku-5.5");
+      } finally {
+        verifierSpy.mockRestore();
+        gateSpy.mockRestore();
+        if (prevOpenRouterKey === undefined) {
+          delete process.env.OPENROUTER_API_KEY;
+        } else {
+          process.env.OPENROUTER_API_KEY = prevOpenRouterKey;
+        }
+      }
+    });
+
+    it("sends cached system message and sharedDeckPrefix user text part in writeSectionDraftsParallel", async () => {
+      vi.mocked(generateObject).mockReset();
+
+      const writerModel = {
+        modelId: "anthropic/claude-haiku-5.5",
+      } as any;
+
+      const capturedCalls: any[] = [];
+      vi.mocked(generateObject).mockImplementation(async (args: any) => {
+        capturedCalls.push(args);
+        const callIndex = capturedCalls.length;
+        const letter = callIndex === 1 ? "A" : "B";
+        const id = callIndex === 1 ? "sec-a-1" : "sec-b-2";
+        return {
+          object: {
+            id,
+            letter,
+            titleVi: `${letter}. SECTION ${letter}`,
+            titleEn: `Section ${letter}`,
+            sourceSlides: [callIndex],
+            blocks: [
+              {
+                id: `${id}-block-1`,
+                kind: "intuition",
+                heading: `Heading ${letter}`,
+                text: `Grounded text for section ${letter}.`,
+                slideCitations: [callIndex],
+                supportAtomIds: [],
+                supportMode: "faithful_paraphrase",
+                formulaRefs: [],
+                symbolBindingIds: [],
+              },
+            ],
+          },
+          usage: { totalTokens: 100 },
+        } as any;
+      });
+
+      const blueprint = {
+        title: "CORPORATE FINANCE",
+        subject: "Finance",
+        primaryLanguage: "bilingual" as const,
+        executiveSummary: "Summary",
+        sections: [
+          {
+            id: "sec-a-1",
+            letter: "A",
+            titleVi: "A. GIÁ TRỊ HIỆN TẠI",
+            titleEn: "Present Value",
+            sourceSlides: [1],
+            requiredFormulaIds: [],
+            requiredAtomIds: [],
+            symbolScopeId: "sec-a",
+            targetBlockBudget: 4,
+          },
+          {
+            id: "sec-b-2",
+            letter: "B",
+            titleVi: "B. ĐỊNH GIÁ CỔ PHIẾU",
+            titleEn: "Stock Valuation",
+            sourceSlides: [2],
+            requiredFormulaIds: [],
+            requiredAtomIds: [],
+            symbolScopeId: "sec-b",
+            targetBlockBudget: 4,
+          },
+        ],
+        glossary: [],
+      };
+
+      const drafts = await writeSectionDraftsParallel({
+        fileName: "Finance_Deck.pptx",
+        blueprint,
+        slides: [
+          { slide: 1, label: "Slide 1", text: "PV = FV / (1 + r)^n" },
+          { slide: 2, label: "Slide 2", text: "P0 = D1 / (R - g)" },
+        ],
+        acceptedFormulas: [],
+        atoms: [],
+        symbolBindings: [
+          {
+            id: "SYM_1",
+            scopeId: "global",
+            symbolLatex: "r",
+            meaning: "Discount rate",
+            slide: 1,
+            evidenceIds: [],
+          },
+        ],
+        financialConventions: [
+          {
+            category: "compounding",
+            label: "Annual compounding",
+            slide: 1,
+            rawMatch: "annual compounding",
+          },
+        ],
+        model: writerModel,
+        concurrency: 2,
+      });
+
+      expect(drafts).toHaveLength(2);
+      expect(capturedCalls).toHaveLength(2);
+
+      for (const call of capturedCalls) {
+        expect(call.system).toBeUndefined();
+        expect(call.prompt).toBeUndefined();
+        expect(call.messages).toHaveLength(2);
+
+        expect(call.messages[0]).toEqual({
+          role: "system",
+          content: SECTION_WRITER_SYSTEM_PROMPT,
+          providerOptions: providerModule.EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+        });
+        expect(
+          call.messages[0].providerOptions.openrouter.cacheControl.type,
+        ).toBe("ephemeral");
+
+        expect(call.messages[1].role).toBe("user");
+        expect(Array.isArray(call.messages[1].content)).toBe(true);
+        expect(call.messages[1].content).toHaveLength(2);
+
+        const [prefixPart, sectionPart] = call.messages[1].content;
+        expect(prefixPart.type).toBe("text");
+        expect(prefixPart.providerOptions).toEqual(
+          providerModule.EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+        );
+        expect(prefixPart.providerOptions.openrouter.cacheControl.type).toBe(
+          "ephemeral",
+        );
+
+        const parsedPrefix = JSON.parse(prefixPart.text);
+        expect(parsedPrefix.fileName).toBe("Finance_Deck.pptx");
+        expect(parsedPrefix.sections).toHaveLength(2);
+        expect(parsedPrefix.symbolBindings).toHaveLength(1);
+        expect(parsedPrefix.financialConventions).toHaveLength(1);
+
+        expect(sectionPart.type).toBe("text");
+        expect(sectionPart.providerOptions).toBeUndefined();
+        expect(sectionPart.text).toContain("<section_plan>");
+      }
+
+      // Parallel calls share identical deterministic sharedDeckPrefix
+      expect(capturedCalls[0].messages[1].content[0].text).toBe(
+        capturedCalls[1].messages[1].content[0].text,
+      );
     });
   });
 });

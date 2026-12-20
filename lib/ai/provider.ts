@@ -2,6 +2,7 @@ import "server-only";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { z } from "zod";
 import { IngestionError } from "@/lib/ingestion/errors";
 import { isPaidTier } from "@/lib/pricing/tiers";
 
@@ -12,16 +13,18 @@ import { isPaidTier } from "@/lib/pricing/tiers";
 export const DEFAULT_GENERATOR_SLUG = "anthropic/claude-haiku-5.5";
 export const PRIORITY_GENERATOR_SLUG = "anthropic/claude-sonnet-5.5";
 
-export const DEFAULT_VERIFIER_SLUG = "deepseek/deepseek-v4.1-flash-1017";
+export const DEFAULT_VERIFIER_SLUG = "deepseek/deepseek-v4.1-flash-1214";
 export const FALLBACK_VERIFIER_SLUG = "openai/gpt-4o-mini";
-export const DEFAULT_VISION_SLUG = "google/gemini-2.5-flash-lite";
+export const DEFAULT_VISION_SLUG = "openai/gpt-5-nano";
+
+export const ZDR_EXEMPT_SLUGS = new Set<string>([DEFAULT_VERIFIER_SLUG]);
 
 export const DEFAULT_NOTES_GENERATOR_SLUG = DEFAULT_GENERATOR_SLUG;
-export const NOTES_GEMINI_FLASH_SLUG = "google/gemini-2.5-flash";
+export const NOTES_FALLBACK_SLUG = "openai/gpt-5-nano";
 export const ALLOWED_NOTES_SLUGS = [
   DEFAULT_NOTES_GENERATOR_SLUG,
   DEFAULT_VERIFIER_SLUG,
-  NOTES_GEMINI_FLASH_SLUG,
+  NOTES_FALLBACK_SLUG,
 ] as const;
 
 // ============================================================================
@@ -32,7 +35,7 @@ export const NOTES_EXTRACTOR_SLUG = DEFAULT_VERIFIER_SLUG;
 export const NOTES_CRITIC_SLUG = DEFAULT_VERIFIER_SLUG;
 export const NOTES_PLANNER_SLUG = DEFAULT_GENERATOR_SLUG;
 export const NOTES_WRITER_SLUG = DEFAULT_GENERATOR_SLUG;
-export const NOTES_ESCALATION_SLUG = NOTES_GEMINI_FLASH_SLUG;
+export const NOTES_ESCALATION_SLUG = NOTES_FALLBACK_SLUG;
 export const NOTES_MAX_ESCALATION_ATTEMPTS = 1;
 
 export type NotesCompilerModelRole =
@@ -72,6 +75,103 @@ export const OPENROUTER_VERIFIER_PROVIDER_CONFIG = {
 export const OPENROUTER_PROVIDER_OPTIONS = {
   provider: OPENROUTER_PRIVACY_PROVIDER_CONFIG,
 };
+
+export const EPHEMERAL_CACHE_PROVIDER_OPTIONS = {
+  openrouter: { cacheControl: { type: "ephemeral" as const } },
+  anthropic: { cacheControl: { type: "ephemeral" as const } },
+};
+
+export interface ModelPriceEntry {
+  inputPerMillion: number;
+  outputPerMillion: number;
+  cliffThresholdTokens?: number;
+  cliffMultiplier?: number;
+}
+
+export const MODEL_PRICE_TABLE: Record<string, ModelPriceEntry> = {
+  "anthropic/claude-haiku-5.5": {
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.5,
+    cliffThresholdTokens: 100_000,
+    cliffMultiplier: 5,
+  },
+  "anthropic/claude-sonnet-5.5": {
+    inputPerMillion: 2.0,
+    outputPerMillion: 10.0,
+  },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    inputPerMillion: 0.034,
+    outputPerMillion: 0.6,
+  },
+  "openai/gpt-5-nano": {
+    inputPerMillion: 0.05,
+    outputPerMillion: 0.4,
+  },
+  "openai/gpt-4o-mini": {
+    inputPerMillion: 0.15,
+    outputPerMillion: 0.6,
+  },
+};
+
+export function estimateModelCostUsd(
+  slug: string | null | undefined,
+  usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number },
+): number {
+  if (!usage) return 0;
+
+  const normalizedSlug = slug
+    ?.trim()
+    .toLowerCase()
+    .replace(/:.*$/, "") ?? "";
+  const entry = normalizedSlug ? MODEL_PRICE_TABLE[normalizedSlug] : undefined;
+
+  let cost = 0;
+
+  if (typeof usage.inputTokens === "number" || typeof usage.outputTokens === "number") {
+    const inputTokens = Math.max(
+      0,
+      Number.isFinite(usage.inputTokens) ? usage.inputTokens! : 0,
+    );
+    const outputTokens = Math.max(
+      0,
+      Number.isFinite(usage.outputTokens) ? usage.outputTokens! : 0,
+    );
+
+    if (entry) {
+      const cliffActive =
+        Boolean(entry.cliffThresholdTokens) &&
+        Boolean(entry.cliffMultiplier) &&
+        inputTokens >= entry.cliffThresholdTokens!;
+      const multiplier = cliffActive ? entry.cliffMultiplier! : 1;
+      const inRate = entry.inputPerMillion * multiplier;
+      const outRate = entry.outputPerMillion * multiplier;
+      cost = (inputTokens / 1_000_000) * inRate + (outputTokens / 1_000_000) * outRate;
+    } else {
+      cost = ((inputTokens + outputTokens) / 1_000_000) * 0.5;
+    }
+  } else if (
+    typeof usage.totalTokens === "number" &&
+    Number.isFinite(usage.totalTokens) &&
+    usage.totalTokens > 0
+  ) {
+    if (entry) {
+      const inTokens = usage.totalTokens * 0.75;
+      const outTokens = usage.totalTokens * 0.25;
+      const cliffActive =
+        Boolean(entry.cliffThresholdTokens) &&
+        Boolean(entry.cliffMultiplier) &&
+        inTokens >= entry.cliffThresholdTokens!;
+      const multiplier = cliffActive ? entry.cliffMultiplier! : 1;
+      const inRate = entry.inputPerMillion * multiplier;
+      const outRate = entry.outputPerMillion * multiplier;
+      cost = (inTokens / 1_000_000) * inRate + (outTokens / 1_000_000) * outRate;
+    } else {
+      cost = (usage.totalTokens / 1_000_000) * 0.5;
+    }
+  }
+
+  return Number(Math.max(0, cost).toFixed(6));
+}
 
 export function getOpenRouterRequestConfig(options?: { allowFallbacks?: boolean }) {
   return {
@@ -155,7 +255,16 @@ export const HAIKU_TOKEN_CLIFF_THRESHOLD = 90_000;
 
 export function estimateTokenCount(text: string): number {
   if (!text) return 0;
-  return Math.ceil(text.length / 4);
+  let asciiChars = 0;
+  let nonAsciiChars = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) <= 0x7f) {
+      asciiChars++;
+    } else {
+      nonAsciiChars++;
+    }
+  }
+  return Math.ceil(asciiChars / 4 + nonAsciiChars / 2);
 }
 
 export interface SonnetInputTokenGuardResult {
@@ -435,6 +544,59 @@ export function modelSupportsOpenRouterReasoning(modelId: string): boolean {
   return true;
 }
 
+export function getOpenRouterProviderConfigForSlug(
+  modelId: string,
+  options?: { allowFallbacks?: boolean },
+) {
+  const normalized = (modelId || "").trim().toLowerCase();
+  const family = getModelFamily(normalized);
+  const isDeepSeek = family === "deepseek";
+  const zdr = !ZDR_EXEMPT_SLUGS.has(normalized) && !isDeepSeek;
+  const require_parameters = family === "anthropic" || family === "openai";
+
+  return {
+    ...OPENROUTER_PRIVACY_PROVIDER_CONFIG,
+    require_parameters,
+    zdr,
+    ...(options?.allowFallbacks === false ? { allow_fallbacks: false } : {}),
+  };
+}
+
+export function buildOpenRouterExtraBody(
+  modelId: string,
+  options?: {
+    allowFallbacks?: boolean;
+    reasoningEffort?: "low" | "medium" | "high" | "none";
+  },
+): Record<string, unknown> {
+  const providerConfig = getOpenRouterProviderConfigForSlug(modelId, options);
+  const family = getModelFamily(modelId);
+  const extraBody: Record<string, unknown> = {
+    provider: providerConfig,
+  };
+
+  if (modelSupportsOpenRouterReasoning(modelId)) {
+    if (family === "deepseek") {
+      // Omit reasoning field entirely on DeepSeek when reasoning isn't needed instead of sending effort: "none".
+      if (
+        options?.reasoningEffort === "low" ||
+        options?.reasoningEffort === "medium" ||
+        options?.reasoningEffort === "high"
+      ) {
+        extraBody.reasoning = {
+          effort: options.reasoningEffort,
+        };
+      }
+    } else {
+      extraBody.reasoning = {
+        effort: options?.reasoningEffort ?? "low",
+      };
+    }
+  }
+
+  return extraBody;
+}
+
 export function getOpenRouterModel(
   modelId: string,
   options?: {
@@ -452,23 +614,7 @@ export function getOpenRouterModel(
     );
   }
 
-  const providerConfig = {
-    ...OPENROUTER_PRIVACY_PROVIDER_CONFIG,
-    require_parameters: false,
-    zdr: false,
-    ...(options?.allowFallbacks === false ? { allow_fallbacks: false } : {}),
-  };
-
-  const extraBody: Record<string, unknown> = {
-    provider: providerConfig,
-    ...(modelSupportsOpenRouterReasoning(modelId)
-      ? {
-          reasoning: {
-            effort: options?.reasoningEffort ?? "low",
-          },
-        }
-      : {}),
-  };
+  const extraBody = buildOpenRouterExtraBody(modelId, options);
 
   const openrouter = createOpenRouter({
     apiKey,
@@ -480,6 +626,505 @@ export function getOpenRouterModel(
   });
 }
 
+// ============================================================================
+// Declarative Model Route Table & Unified Resolver
+// ============================================================================
+
+export const MODEL_ROUTE_ROLES = [
+  "quiz_free",
+  "quiz_paid",
+  "quiz_distiller",
+  "quiz_verifier",
+  "quiz_verifier_fallback",
+  "notes_free",
+  "notes_paid",
+  "notes_extractor",
+  "notes_planner",
+  "notes_writer",
+  "notes_critic",
+  "notes_escalation",
+  "coach",
+  "vision",
+] as const;
+
+export type ModelRouteRole = (typeof MODEL_ROUTE_ROLES)[number];
+
+const modelRouteRoleSchema = z.enum(MODEL_ROUTE_ROLES);
+
+const pinnedOpenRouterSlugSchema = z
+  .string()
+  .trim()
+  .min(1, "Model slug must be a non-empty string.")
+  .refine(isPinnedOpenRouterSlug, {
+    message:
+      "Model slug must be a pinned OpenRouter slug (no openrouter/auto, :free, or :online).",
+  });
+
+export const modelRouteEntrySchema = z.object({
+  role: modelRouteRoleSchema,
+  primary: pinnedOpenRouterSlugSchema,
+  fallbacks: z.array(pinnedOpenRouterSlugSchema),
+  reasoning: z.enum(["low", "medium", "high", "none"]),
+  maxTokens: z.number().int().positive(),
+  family: z.enum(["anthropic", "deepseek", "openai", "google", "other"]),
+  allowFallbacks: z.boolean().optional(),
+  envOverrides: z.array(z.string()).optional(),
+  restrictedSlugs: z.array(z.string()).optional(),
+  disallowAnthropic: z.boolean().optional(),
+});
+
+export type ModelRouteEntry = z.infer<typeof modelRouteEntrySchema>;
+
+export const modelRoutesTableSchema = z
+  .record(modelRouteRoleSchema, modelRouteEntrySchema)
+  .superRefine((table, ctx) => {
+    for (const role of MODEL_ROUTE_ROLES) {
+      const entry = table[role];
+      if (!entry) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Missing MODEL_ROUTES entry for role "${role}".`,
+          path: [role],
+        });
+        continue;
+      }
+      if (entry.role !== role) {
+        ctx.addIssue({
+          code: "custom",
+          message: `MODEL_ROUTES["${role}"].role must equal "${role}" (got "${entry.role}").`,
+          path: [role, "role"],
+        });
+      }
+      const routeSlugs = [entry.primary, ...entry.fallbacks];
+      for (const slug of routeSlugs) {
+        if (/gemini-2\.5/i.test(slug)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Deprecated legacy Gemini 2.x slug "${slug}" is forbidden in MODEL_ROUTES["${role}"].`,
+            path: [role],
+          });
+        }
+        if (
+          entry.restrictedSlugs &&
+          !entry.restrictedSlugs.some(
+            (allowed) => allowed.toLowerCase() === slug.toLowerCase(),
+          )
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Slug "${slug}" in MODEL_ROUTES["${role}"] is not in restrictedSlugs.`,
+            path: [role],
+          });
+        }
+        if (entry.disallowAnthropic && getModelFamily(slug) === "anthropic") {
+          ctx.addIssue({
+            code: "custom",
+            message: `Slug "${slug}" in MODEL_ROUTES["${role}"] violates disallowAnthropic.`,
+            path: [role],
+          });
+        }
+      }
+    }
+  });
+
+export const MODEL_ROUTES: Record<ModelRouteRole, ModelRouteEntry> =
+  modelRoutesTableSchema.parse({
+    quiz_paid: {
+      role: "quiz_paid",
+      primary: PRIORITY_GENERATOR_SLUG,
+      fallbacks: [
+        DEFAULT_GENERATOR_SLUG,
+        NOTES_FALLBACK_SLUG,
+        DEFAULT_VERIFIER_SLUG,
+      ],
+      reasoning: "low",
+      maxTokens: 8_192,
+      family: "anthropic",
+      envOverrides: [
+        "OPENROUTER_PAID_GENERATOR_MODEL",
+        "OPENROUTER_PRIORITY_MODEL",
+      ],
+    },
+    quiz_free: {
+      role: "quiz_free",
+      primary: DEFAULT_GENERATOR_SLUG,
+      fallbacks: [NOTES_FALLBACK_SLUG, DEFAULT_VERIFIER_SLUG],
+      reasoning: "low",
+      maxTokens: 8_192,
+      family: "anthropic",
+      envOverrides: [
+        "OPENROUTER_FREE_GENERATOR_MODEL",
+        "OPENROUTER_GENERATOR_MODEL",
+      ],
+    },
+    quiz_distiller: {
+      role: "quiz_distiller",
+      primary: DEFAULT_GENERATOR_SLUG,
+      fallbacks: [],
+      reasoning: "low",
+      maxTokens: 4_096,
+      family: "anthropic",
+      envOverrides: ["OPENROUTER_DISTILLER_MODEL"],
+    },
+    quiz_verifier: {
+      role: "quiz_verifier",
+      primary: DEFAULT_VERIFIER_SLUG,
+      fallbacks: [FALLBACK_VERIFIER_SLUG],
+      reasoning: "none",
+      maxTokens: 8_192,
+      family: "deepseek",
+      allowFallbacks: false,
+      disallowAnthropic: true,
+      envOverrides: [
+        "OPENROUTER_NOTES_VERIFIER_MODEL",
+        "OPENROUTER_VERIFIER_MODEL",
+      ],
+    },
+    quiz_verifier_fallback: {
+      role: "quiz_verifier_fallback",
+      primary: FALLBACK_VERIFIER_SLUG,
+      fallbacks: [],
+      reasoning: "low",
+      maxTokens: 8_192,
+      family: "openai",
+      allowFallbacks: false,
+      disallowAnthropic: true,
+      envOverrides: ["OPENROUTER_FALLBACK_VERIFIER_MODEL"],
+    },
+    notes_free: {
+      role: "notes_free",
+      primary: DEFAULT_NOTES_GENERATOR_SLUG,
+      fallbacks: [NOTES_FALLBACK_SLUG, DEFAULT_VERIFIER_SLUG],
+      reasoning: "none",
+      maxTokens: 8_192,
+      family: "anthropic",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+      envOverrides: [
+        "OPENROUTER_NOTES_MODEL",
+        "OPENROUTER_NOTES_GENERATOR_MODEL",
+        "OPENROUTER_NOTES_FREE_MODEL",
+      ],
+    },
+    notes_paid: {
+      role: "notes_paid",
+      primary: DEFAULT_NOTES_GENERATOR_SLUG,
+      fallbacks: [NOTES_FALLBACK_SLUG, DEFAULT_VERIFIER_SLUG],
+      reasoning: "none",
+      maxTokens: 8_192,
+      family: "anthropic",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+      envOverrides: [
+        "OPENROUTER_NOTES_MODEL",
+        "OPENROUTER_NOTES_GENERATOR_MODEL",
+        "OPENROUTER_NOTES_PAID_MODEL",
+      ],
+    },
+    notes_extractor: {
+      role: "notes_extractor",
+      primary: NOTES_EXTRACTOR_SLUG,
+      fallbacks: [],
+      reasoning: "none",
+      maxTokens: 8_192,
+      family: "deepseek",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+    },
+    notes_planner: {
+      role: "notes_planner",
+      primary: NOTES_PLANNER_SLUG,
+      fallbacks: [NOTES_ESCALATION_SLUG],
+      reasoning: "none",
+      maxTokens: 4_096,
+      family: "anthropic",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+    },
+    notes_writer: {
+      role: "notes_writer",
+      primary: NOTES_WRITER_SLUG,
+      fallbacks: [NOTES_ESCALATION_SLUG],
+      reasoning: "none",
+      maxTokens: 8_192,
+      family: "anthropic",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+    },
+    notes_critic: {
+      role: "notes_critic",
+      primary: NOTES_CRITIC_SLUG,
+      fallbacks: [],
+      reasoning: "none",
+      maxTokens: 4_096,
+      family: "deepseek",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+      disallowAnthropic: true,
+    },
+    notes_escalation: {
+      role: "notes_escalation",
+      primary: NOTES_ESCALATION_SLUG,
+      fallbacks: [],
+      reasoning: "low",
+      maxTokens: 8_192,
+      family: "openai",
+      restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
+    },
+    coach: {
+      role: "coach",
+      primary: DEFAULT_GENERATOR_SLUG,
+      fallbacks: [],
+      reasoning: "low",
+      maxTokens: 2_048,
+      family: "anthropic",
+      envOverrides: ["OPENROUTER_COACH_MODEL"],
+    },
+    vision: {
+      role: "vision",
+      primary: DEFAULT_VISION_SLUG,
+      fallbacks: [],
+      reasoning: "low",
+      maxTokens: 4_096,
+      family: "openai",
+      envOverrides: ["OPENROUTER_VISION_MODEL"],
+    },
+  });
+
+export function validateEnvModelOverrides(): {
+  valid: boolean;
+  errors: string[];
+} {
+  const errors = new Set<string>();
+
+  for (const entry of Object.values(MODEL_ROUTES)) {
+    for (const envVar of entry.envOverrides ?? []) {
+      const value = process.env[envVar]?.trim();
+      if (!value) continue;
+
+      if (!isPinnedOpenRouterSlug(value)) {
+        errors.add(
+          `${envVar}="${value}" is not a pinned OpenRouter slug (no openrouter/auto, :free, or :online).`,
+        );
+      }
+
+      if (
+        entry.restrictedSlugs &&
+        !entry.restrictedSlugs.some(
+          (allowed) => allowed.toLowerCase() === value.toLowerCase(),
+        )
+      ) {
+        errors.add(
+          `${envVar}="${value}" is not in restrictedSlugs (${entry.restrictedSlugs.join(", ")}).`,
+        );
+      }
+
+      if (entry.disallowAnthropic && getModelFamily(value) === "anthropic") {
+        errors.add(
+          `${envVar}="${value}" cannot belong to the Anthropic family for role "${entry.role}".`,
+        );
+      }
+    }
+  }
+
+  return {
+    valid: errors.size === 0,
+    errors: Array.from(errors),
+  };
+}
+
+export interface ResolvedModelRoute {
+  role: ModelRouteRole;
+  slug: string;
+  fallbacks: string[];
+  reasoning: "low" | "medium" | "high" | "none";
+  maxTokens: number;
+  family: ModelFamily;
+  allowFallbacks: boolean;
+  model: ReturnType<typeof getOpenRouterModel>;
+}
+
+export type ResolveRouteOptions = {
+  tier?: string;
+  degraded?: boolean;
+  modelOverride?: string;
+  reasoningEffort?: "low" | "medium" | "high" | "none";
+  allowFallbacks?: boolean;
+  generatorSlug?: string;
+  allowSameFamily?: boolean;
+};
+
+function pickConfiguredEnvModel(envVars?: readonly string[]): string | undefined {
+  if (!envVars) return undefined;
+  for (const envVar of envVars) {
+    const value = process.env[envVar]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function resolveRoutePlan(role: ModelRouteRole, options?: ResolveRouteOptions) {
+  const route = MODEL_ROUTES[role];
+  if (!route) {
+    throw new IngestionError(
+      "INVALID_MODEL_SLUG",
+      `Unknown model route role "${role}".`,
+      400,
+    );
+  }
+
+  const override = options?.modelOverride?.trim();
+  const isVerifierRole =
+    role === "quiz_verifier" || role === "quiz_verifier_fallback";
+  const isNotesRole = role.startsWith("notes_");
+
+  let candidateSlug: string;
+
+  if (role === "quiz_paid") {
+    if (override) {
+      candidateSlug = override;
+    } else if (options?.degraded) {
+      candidateSlug =
+        pickConfiguredEnvModel(MODEL_ROUTES.quiz_free.envOverrides) ||
+        DEFAULT_GENERATOR_SLUG;
+    } else {
+      candidateSlug =
+        pickConfiguredEnvModel(route.envOverrides) || route.primary;
+    }
+  } else if (role === "quiz_verifier") {
+    const notesModelEnv = process.env.OPENROUTER_NOTES_MODEL?.trim();
+    const safeSameFamilyNotesModel =
+      options?.allowSameFamily &&
+      notesModelEnv &&
+      getModelFamily(notesModelEnv) !== "anthropic"
+        ? notesModelEnv
+        : undefined;
+
+    candidateSlug =
+      override ||
+      process.env.OPENROUTER_NOTES_VERIFIER_MODEL?.trim() ||
+      safeSameFamilyNotesModel ||
+      process.env.OPENROUTER_VERIFIER_MODEL?.trim() ||
+      route.primary;
+  } else if (role === "notes_free" || role === "notes_paid") {
+    candidateSlug =
+      override ||
+      pickConfiguredEnvModel(route.envOverrides) ||
+      (options?.degraded ? NOTES_FALLBACK_SLUG : undefined) ||
+      route.primary;
+  } else if (role === "notes_planner" || role === "notes_writer") {
+    candidateSlug =
+      override ||
+      pickConfiguredEnvModel(route.envOverrides) ||
+      (options?.degraded ? NOTES_ESCALATION_SLUG : undefined) ||
+      route.primary;
+  } else {
+    candidateSlug =
+      override || pickConfiguredEnvModel(route.envOverrides) || route.primary;
+  }
+
+  const slug = route.restrictedSlugs
+    ? resolveAllowedNotesSlug(candidateSlug)
+    : candidateSlug;
+
+  if (isVerifierRole && !options?.allowSameFamily) {
+    const generatorSlug =
+      role === "quiz_verifier"
+        ? options?.generatorSlug?.trim() ||
+          process.env.OPENROUTER_NOTES_MODEL?.trim() ||
+          process.env.OPENROUTER_NOTES_GENERATOR_MODEL?.trim() ||
+          process.env.OPENROUTER_GENERATOR_MODEL?.trim() ||
+          DEFAULT_GENERATOR_SLUG
+        : options?.generatorSlug?.trim() ||
+          process.env.OPENROUTER_GENERATOR_MODEL?.trim() ||
+          DEFAULT_GENERATOR_SLUG;
+
+    assertCrossFamilyVerifier(generatorSlug, slug);
+  }
+
+  assertPinnedOpenRouterSlug(slug);
+
+  if (route.disallowAnthropic && getModelFamily(slug) === "anthropic") {
+    const message =
+      role === "quiz_verifier"
+        ? `Verifier model "${slug}" cannot be in the Anthropic family. Verifier must differ in family from generator and never use Anthropic.`
+        : role === "quiz_verifier_fallback"
+          ? `Fallback verifier model "${slug}" cannot be in the Anthropic family. Fallback into Anthropic is strictly prohibited.`
+          : `Model "${slug}" for role "${role}" cannot belong to the Anthropic family.`;
+    throw new IngestionError("CROSS_FAMILY_VIOLATION", message, 400);
+  }
+
+  const allowFallbacks = options?.allowFallbacks ?? route.allowFallbacks ?? true;
+  const family = getModelFamily(slug);
+  const fallbacks = route.fallbacks.filter(
+    (fallbackSlug) => fallbackSlug.toLowerCase() !== slug.toLowerCase(),
+  );
+
+  let reasoning: "low" | "medium" | "high" | "none";
+  let modelReasoningEffort: "low" | "medium" | "high" | "none" | undefined;
+
+  if (role === "quiz_verifier") {
+    reasoning =
+      options?.reasoningEffort ??
+      (/\bo[134](?:-|$)/i.test(slug) ? "low" : "none");
+    modelReasoningEffort = reasoning;
+  } else if (isNotesRole) {
+    reasoning =
+      options?.reasoningEffort ??
+      (slug === NOTES_FALLBACK_SLUG ? "low" : "none");
+    modelReasoningEffort = reasoning;
+  } else if (role === "vision") {
+    reasoning = options?.reasoningEffort ?? route.reasoning;
+    modelReasoningEffort = reasoning;
+  } else {
+    reasoning = options?.reasoningEffort ?? route.reasoning;
+    modelReasoningEffort = options?.reasoningEffort;
+  }
+
+  return {
+    role,
+    slug,
+    fallbacks,
+    reasoning,
+    modelReasoningEffort,
+    maxTokens: route.maxTokens,
+    family,
+    allowFallbacks,
+  };
+}
+
+export function resolveRoute(
+  role: ModelRouteRole,
+  options?: ResolveRouteOptions,
+): ResolvedModelRoute {
+  const plan = resolveRoutePlan(role, options);
+
+  const modelOptions: {
+    allowFallbacks?: boolean;
+    reasoningEffort?: "low" | "medium" | "high" | "none";
+  } = {};
+  if (!plan.allowFallbacks) {
+    modelOptions.allowFallbacks = false;
+  }
+  if (plan.modelReasoningEffort !== undefined) {
+    modelOptions.reasoningEffort = plan.modelReasoningEffort;
+  }
+
+  const model = getOpenRouterModel(
+    plan.slug,
+    Object.keys(modelOptions).length > 0 ? modelOptions : undefined,
+  );
+
+  return {
+    role: plan.role,
+    slug: plan.slug,
+    fallbacks: plan.fallbacks,
+    reasoning: plan.reasoning,
+    maxTokens: plan.maxTokens,
+    family: plan.family,
+    allowFallbacks: plan.allowFallbacks,
+    model,
+  };
+}
+
+export function getVisionModel(options?: { modelOverride?: string }) {
+  return resolveRoute("vision", options).model;
+}
+
 export function getOpenRouterGeneratorModel(
   tier: string = "contender",
   options?: {
@@ -488,63 +1133,31 @@ export function getOpenRouterGeneratorModel(
     reasoningEffort?: "low" | "medium" | "high" | "none";
   },
 ) {
-  const isPaid = isPaidTier(tier);
-  let slug: string;
-
-  if (options?.modelOverride?.trim()) {
-    slug = options.modelOverride.trim();
-  } else if (isPaid && !options?.degraded) {
-    slug =
-      process.env.OPENROUTER_PAID_GENERATOR_MODEL?.trim() ||
-      process.env.OPENROUTER_PRIORITY_MODEL?.trim() ||
-      PRIORITY_GENERATOR_SLUG;
-  } else {
-    slug =
-      process.env.OPENROUTER_FREE_GENERATOR_MODEL?.trim() ||
-      process.env.OPENROUTER_GENERATOR_MODEL?.trim() ||
-      DEFAULT_GENERATOR_SLUG;
-  }
-
-  assertPinnedOpenRouterSlug(slug);
-  return getOpenRouterModel(
-    slug,
-    options?.reasoningEffort
-      ? { reasoningEffort: options.reasoningEffort }
-      : undefined,
-  );
+  const role: ModelRouteRole = isPaidTier(tier) ? "quiz_paid" : "quiz_free";
+  return resolveRoute(role, { tier, ...options }).model;
 }
 
 export function getNoteSummarizerModel(
   tier: string = "contender",
   options?: { degraded?: boolean; modelOverride?: string },
 ) {
-  const isPaid = isPaidTier(tier);
-  const configuredNotesModel =
-    options?.modelOverride?.trim() ||
-    process.env.OPENROUTER_NOTES_MODEL?.trim() ||
-    process.env.OPENROUTER_NOTES_GENERATOR_MODEL?.trim() ||
-    (isPaid
-      ? process.env.OPENROUTER_NOTES_PAID_MODEL?.trim()
-      : process.env.OPENROUTER_NOTES_FREE_MODEL?.trim()) ||
-    (options?.degraded ? NOTES_GEMINI_FLASH_SLUG : undefined);
-
-  // Clutch Notes AI is strictly restricted to Haiku 5.5, DeepSeek V4.1 Flash, or Gemini 2.5 Flash (never Sonnet)
-  const slug = resolveAllowedNotesSlug(configuredNotesModel);
-  assertPinnedOpenRouterSlug(slug);
-  return getOpenRouterModel(slug, { reasoningEffort: "none" });
+  const role: ModelRouteRole = isPaidTier(tier) ? "notes_paid" : "notes_free";
+  return resolveRoute(role, { tier, ...options }).model;
 }
 
-export function getNotesFallbackModels(primarySlug?: string | null): ReturnType<typeof getOpenRouterModel>[] {
+export function getNotesFallbackModels(
+  primarySlug?: string | null,
+): ReturnType<typeof getOpenRouterModel>[] {
   if (!getOpenRouterApiKey()) return [];
+  const route = MODEL_ROUTES.notes_free;
   const normalizedPrimary = (primarySlug || "").trim().toLowerCase();
-  const orderedFallbacks = [
-    NOTES_GEMINI_FLASH_SLUG,
-    DEFAULT_VERIFIER_SLUG,
-    DEFAULT_NOTES_GENERATOR_SLUG,
-  ].filter((slug) => slug.toLowerCase() !== normalizedPrimary);
+  const orderedFallbacks = [...route.fallbacks, route.primary].filter(
+    (slug, index, arr) =>
+      slug.toLowerCase() !== normalizedPrimary && arr.indexOf(slug) === index,
+  );
 
-  return orderedFallbacks.map((slug) =>
-    getOpenRouterModel(slug, { reasoningEffort: "none" }),
+  return orderedFallbacks.map(
+    (slug) => resolveRoute("notes_free", { modelOverride: slug }).model,
   );
 }
 
@@ -580,6 +1193,14 @@ export function resolveNotesCompilerSlug(
   }
 }
 
+const NOTES_COMPILER_ROLE_MAP: Record<NotesCompilerModelRole, ModelRouteRole> = {
+  extractor: "notes_extractor",
+  critic: "notes_critic",
+  planner: "notes_planner",
+  writer: "notes_writer",
+  escalation: "notes_escalation",
+};
+
 export function getNotesCompilerModel(
   role: NotesCompilerModelRole,
   options?: { escalate?: boolean; escalationAttempt?: number },
@@ -589,35 +1210,15 @@ export function getNotesCompilerModel(
   role: NotesCompilerModelRole;
   escalated: boolean;
 } {
-  const slug = resolveNotesCompilerSlug(role, options);
-  const escalated = slug === NOTES_ESCALATION_SLUG;
-
-  let model: ReturnType<typeof getOpenRouterModel>;
-  try {
-    model = getOpenRouterModel(slug, { reasoningEffort: "none" });
-  } catch (err) {
-    // In production (outside Vitest unit tests), never fabricate a dummy key or relax ZDR privacy config
-    if (process.env.NODE_ENV === "production" && !process.env.VITEST) {
-      throw err;
-    }
-    const extraBody = {
-      provider: OPENROUTER_PRIVACY_PROVIDER_CONFIG,
-      reasoning: {
-        effort: "none" as const,
-      },
-    };
-    const openrouter = createOpenRouter({
-      apiKey: "sk-or-v1-test-placeholder-key",
-      extraBody,
-    });
-    model = openrouter(slug, { extraBody }) as ReturnType<typeof getOpenRouterModel>;
-  }
+  const targetSlug = resolveNotesCompilerSlug(role, options);
+  const routeRole = NOTES_COMPILER_ROLE_MAP[role] ?? "notes_writer";
+  const resolved = resolveRoute(routeRole, { modelOverride: targetSlug });
 
   return {
-    model,
-    slug,
+    model: resolved.model,
+    slug: resolved.slug,
     role,
-    escalated,
+    escalated: resolved.slug === NOTES_ESCALATION_SLUG,
   };
 }
 
@@ -644,6 +1245,9 @@ export function computeNotesV2DeckCogsUsd(input: {
   visionCostUsd?: number;
   reservedCostUsd?: number;
   tokenRateUsdPerMillion?: number;
+  modelSlug?: string;
+  inputTokens?: number;
+  outputTokens?: number;
 }): number {
   let baseCost = 0;
   if (
@@ -652,6 +1256,20 @@ export function computeNotesV2DeckCogsUsd(input: {
     input.telemetryCostUsd > 0
   ) {
     baseCost = input.telemetryCostUsd;
+  } else if (
+    typeof input.inputTokens === "number" ||
+    typeof input.outputTokens === "number" ||
+    (input.modelSlug &&
+      typeof input.totalTokens === "number" &&
+      Number.isFinite(input.totalTokens) &&
+      input.totalTokens > 0 &&
+      !input.tokenRateUsdPerMillion)
+  ) {
+    baseCost = estimateModelCostUsd(input.modelSlug, {
+      inputTokens: input.inputTokens,
+      outputTokens: input.outputTokens,
+      totalTokens: input.totalTokens,
+    });
   } else if (
     typeof input.totalTokens === "number" &&
     Number.isFinite(input.totalTokens) &&
@@ -688,49 +1306,17 @@ export function getDistillerModel(options?: {
   reasoningEffort?: "low" | "medium" | "high" | "none";
 }) {
   // Stage 1 Lossless Academic Distiller is strictly locked to Claude Haiku 5.5
-  const modelId =
-    options?.modelOverride?.trim() ||
-    process.env.OPENROUTER_DISTILLER_MODEL?.trim() ||
-    DEFAULT_GENERATOR_SLUG; // "anthropic/claude-haiku-5.5"
-
-  assertPinnedOpenRouterSlug(modelId);
-
-  const openRouterKey = getOpenRouterApiKey();
-  if (openRouterKey) {
-    const model = getOpenRouterModel(
-      modelId,
-      options?.reasoningEffort
-        ? { reasoningEffort: options.reasoningEffort }
-        : undefined,
-    );
+  if (getOpenRouterApiKey()) {
+    const { model } = resolveRoute("quiz_distiller", options);
     return Object.assign(model, { model });
   }
 
-  try {
-    const fallbackModel = getGenerationModel("contender", {
-      modelOverride: modelId,
-      reasoningEffort: options?.reasoningEffort,
-    });
-    return Object.assign(fallbackModel, { model: fallbackModel });
-  } catch {
-    const providerConfig = {
-      ...OPENROUTER_PRIVACY_PROVIDER_CONFIG,
-      require_parameters: false,
-      zdr: false,
-    };
-    const extraBody = {
-      provider: providerConfig,
-      reasoning: {
-        effort: options?.reasoningEffort ?? "low",
-      },
-    };
-    const openrouter = createOpenRouter({
-      apiKey: "sk-or-v1-fallback-key",
-      extraBody,
-    });
-    const model = openrouter(modelId, { extraBody });
-    return Object.assign(model, { model });
-  }
+  const plan = resolveRoutePlan("quiz_distiller", options);
+  const fallbackModel = getGenerationModel("contender", {
+    modelOverride: plan.slug,
+    reasoningEffort: options?.reasoningEffort,
+  });
+  return Object.assign(fallbackModel, { model: fallbackModel });
 }
 
 export function getCoachModel(
@@ -742,14 +1328,21 @@ export function getCoachModel(
   },
 ) {
   // AI Coach is strictly locked to Claude Haiku 5.5 for high-speed Socratic chat and zero runaway COGS
-  const coachModel =
-    options?.modelOverride?.trim() ||
-    process.env.OPENROUTER_COACH_MODEL?.trim() ||
-    DEFAULT_GENERATOR_SLUG; // "anthropic/claude-haiku-5.5"
+  const provider = process.env.AI_PROVIDER?.trim().toLowerCase();
+  const isExplicitOtherProvider =
+    provider === "local" ||
+    provider === "ollama" ||
+    provider === "gemini" ||
+    provider === "groq";
 
+  if (getOpenRouterApiKey() && !isExplicitOtherProvider) {
+    return resolveRoute("coach", options).model;
+  }
+
+  const plan = resolveRoutePlan("coach", options);
   return getGenerationModel("contender", {
     ...options,
-    modelOverride: coachModel,
+    modelOverride: plan.slug,
   });
 }
 
@@ -758,94 +1351,14 @@ export function getVerifierModel(options?: {
   modelOverride?: string;
   allowSameFamily?: boolean;
 }) {
-  const generatorSlug =
-    options?.generatorSlug?.trim() ||
-    process.env.OPENROUTER_NOTES_MODEL?.trim() ||
-    process.env.OPENROUTER_NOTES_GENERATOR_MODEL?.trim() ||
-    process.env.OPENROUTER_GENERATOR_MODEL?.trim() ||
-    DEFAULT_GENERATOR_SLUG;
-
-  const notesModelEnv = process.env.OPENROUTER_NOTES_MODEL?.trim();
-  const safeSameFamilyNotesModel =
-    options?.allowSameFamily &&
-    notesModelEnv &&
-    getModelFamily(notesModelEnv) !== "anthropic"
-      ? notesModelEnv
-      : undefined;
-
-  const verifierSlug =
-    options?.modelOverride?.trim() ||
-    process.env.OPENROUTER_NOTES_VERIFIER_MODEL?.trim() ||
-    safeSameFamilyNotesModel ||
-    process.env.OPENROUTER_VERIFIER_MODEL?.trim() ||
-    DEFAULT_VERIFIER_SLUG;
-
-  if (!options?.allowSameFamily) {
-    assertCrossFamilyVerifier(generatorSlug, verifierSlug);
-  }
-
-  // Verifier must differ in family from the generator; never fall back into Anthropic
-  if (getModelFamily(verifierSlug) === "anthropic") {
-    throw new IngestionError(
-      "CROSS_FAMILY_VIOLATION",
-      `Verifier model "${verifierSlug}" cannot be in the Anthropic family. Verifier must differ in family from generator and never use Anthropic.`,
-      400,
-    );
-  }
-
-  const openRouterKey = getOpenRouterApiKey();
-  if (openRouterKey) {
-    // verifier: allow_fallbacks = false (fallback into Anthropic destroys independence silently)
-    const verifierReasoningEffort = /\bo[134](?:-|$)/i.test(verifierSlug)
-      ? "low"
-      : "none";
-    return getOpenRouterModel(verifierSlug, {
-      allowFallbacks: false,
-      reasoningEffort: verifierReasoningEffort,
-    });
-  }
-
-  throw new IngestionError(
-    "AI_NOT_CONFIGURED",
-    "Verifier AI service is not configured. Add OPENROUTER_API_KEY to your environment variables.",
-    503,
-  );
+  return resolveRoute("quiz_verifier", options).model;
 }
 
 export function getFallbackVerifierModel(options?: {
   generatorSlug?: string;
   modelOverride?: string;
 }) {
-  const generatorSlug =
-    options?.generatorSlug?.trim() ||
-    process.env.OPENROUTER_GENERATOR_MODEL?.trim() ||
-    DEFAULT_GENERATOR_SLUG;
-
-  const fallbackSlug =
-    options?.modelOverride?.trim() ||
-    process.env.OPENROUTER_FALLBACK_VERIFIER_MODEL?.trim() ||
-    FALLBACK_VERIFIER_SLUG;
-
-  assertCrossFamilyVerifier(generatorSlug, fallbackSlug);
-
-  if (getModelFamily(fallbackSlug) === "anthropic") {
-    throw new IngestionError(
-      "CROSS_FAMILY_VIOLATION",
-      `Fallback verifier model "${fallbackSlug}" cannot be in the Anthropic family. Fallback into Anthropic is strictly prohibited.`,
-      400,
-    );
-  }
-
-  const openRouterKey = getOpenRouterApiKey();
-  if (openRouterKey) {
-    return getOpenRouterModel(fallbackSlug, { allowFallbacks: false });
-  }
-
-  throw new IngestionError(
-    "AI_NOT_CONFIGURED",
-    "Fallback verifier AI service is not configured. Add OPENROUTER_API_KEY to your environment variables.",
-    503,
-  );
+  return resolveRoute("quiz_verifier_fallback", options).model;
 }
 
 export function getGeminiApiKey(): string | null {
@@ -912,7 +1425,6 @@ export function getGenerationModel(
   const provider = process.env.AI_PROVIDER?.trim().toLowerCase();
   const isPriority = isPaidTier(tier);
   const openRouterKey = getOpenRouterApiKey();
-  const geminiKey = getGeminiApiKey();
 
   // If explicitly specified in .env.local
   if (provider === "local" || provider === "ollama") {
@@ -926,20 +1438,16 @@ export function getGenerationModel(
     provider === "gemini" ||
     provider === "groq";
 
-  // 1. Check OPENROUTER_API_KEY first (if set and valid, return pinned OpenRouter generator model)
+  // 1. Check OPENROUTER_API_KEY first (if set and valid, return pinned OpenRouter model)
   if (openRouterKey && !isExplicitOtherProvider) {
-    const model = getOpenRouterGeneratorModel(tier, options);
+    const model =
+      tier === "notes"
+        ? getNoteSummarizerModel("contender", options)
+        : getOpenRouterGeneratorModel(tier, options);
     console.log(
       `[AI Routing] Tier=${tier} | Primary=OpenRouter (${(model as any)?.modelId || PRIORITY_GENERATOR_SLUG}) | AI_PROVIDER=${provider || "none"}`,
     );
     return model;
-  }
-
-  // 2. High-retention synthesis routing for Clutch Notes
-  if (tier === "notes") {
-    const noteModel = process.env.NOTES_AI_MODEL?.trim() || "gemini-2.5-flash";
-    const gemini = getGeminiModel(noteModel);
-    if (gemini) return gemini;
   }
 
   if (provider === "gemini") {
@@ -953,9 +1461,11 @@ export function getGenerationModel(
     if (groq) return groq;
   }
 
-  // 3. Fallback to OpenRouter if configured
+  // 2. Fallback to OpenRouter if configured
   if (openRouterKey) {
-    return getOpenRouterGeneratorModel(tier, options);
+    return tier === "notes"
+      ? getNoteSummarizerModel("contender", options)
+      : getOpenRouterGeneratorModel(tier, options);
   }
 
   // 4. Smart Model Routing for Cram Pass and Pro/Tutor users

@@ -5,6 +5,8 @@ import {
   assertCrossFamilyVerifier,
   DEFAULT_GENERATOR_SLUG,
   DEFAULT_VERIFIER_SLUG,
+  EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+  estimateModelCostUsd,
   extractOpenRouterProvenance,
   FALLBACK_VERIFIER_SLUG,
   getFallbackVerifierModel,
@@ -12,6 +14,20 @@ import {
   getVerifierModel,
 } from "@/lib/ai/provider";
 import { IngestionError } from "@/lib/ingestion/errors";
+import {
+  RequestDeadlineBudget,
+  MIN_FALLBACK_REMAINING_MS,
+  withSameSlugRetry,
+  isSlugCircuitOpen,
+  recordSlugFailure,
+  recordSlugSuccess,
+} from "./resilience";
+import {
+  buildAiTelemetry,
+  traceLlmCall,
+  type LlmTraceMeta,
+  type LlmUsageSnapshot,
+} from "./tracing";
 
 // ============================================================================
 // Constants & Types
@@ -185,40 +201,52 @@ export interface BuildBlindVerificationPromptOptions {
     | readonly { id: string; stem: string }[];
 }
 
-export function buildBlindVerificationPrompt(
+export const BLIND_VERIFIER_SYSTEM_PROMPT = [
+  "You are an independent, adversarial blind exam verifier.",
+  "Solve each multiple-choice question below from scratch using ONLY the provided question stem, options (indexed 0, 1, 2, 3), and optional sourceText.",
+  "Rules:",
+  "1. Select the single best option index (0, 1, 2, or 3). If NO option is valid or the question is unsolvable, set selectedIndex to -1.",
+  "2. Set isAmbiguous to true if two or more options are defensible, if none of the options are correct, or if the question stem is underspecified or contradictory.",
+  "3. Grounding & Anti-Hallucination (isGrounded: boolean):",
+  "   - Set isGrounded to false if a question requires or asserts facts/claims contradicted by or completely absent from its sourceText (when sourceText is provided and non-empty).",
+  "   - Set isGrounded to true when grounded in sourceText (or if sourceText is empty or omitted).",
+  "4. Semantic Deduplication (duplicateOfId: string | null):",
+  "   - IDs ending with '::conceptVariant' are intentional paired concept variants of their parent question ID. A concept variant MUST NOT be marked as a duplicate of its own parent question.",
+  "   - Only mark base questions that duplicate another base question's core question or test point, setting duplicateOfId to that earlier question's id, or null if unique.",
+  "5. Keep reason concise (at most 200 characters).",
+].join("\n");
+
+function buildBlindVerificationUserPayload(
   blindItems: readonly BlindQuestionPayload[],
   options?: BuildBlindVerificationPromptOptions,
 ): string {
-  const instructions = [
-    "You are an independent, adversarial blind exam verifier.",
-    "Solve each multiple-choice question below from scratch using ONLY the provided question stem, options (indexed 0, 1, 2, 3), and optional sourceText.",
-    "Rules:",
-    "1. Select the single best option index (0, 1, 2, or 3). If NO option is valid or the question is unsolvable, set selectedIndex to -1.",
-    "2. Set isAmbiguous to true if two or more options are defensible, if none of the options are correct, or if the question stem is underspecified or contradictory.",
-    "3. Grounding & Anti-Hallucination (isGrounded: boolean):",
-    "   - Set isGrounded to false if a question requires or asserts facts/claims contradicted by or completely absent from its sourceText (when sourceText is provided and non-empty).",
-    "   - Set isGrounded to true when grounded in sourceText (or if sourceText is empty or omitted).",
-    "4. Semantic Deduplication (duplicateOfId: string | null):",
-    "   - IDs ending with '::conceptVariant' are intentional paired concept variants of their parent question ID. A concept variant MUST NOT be marked as a duplicate of its own parent question.",
-    "   - Only mark base questions that duplicate another base question's core question or test point, setting duplicateOfId to that earlier question's id, or null if unique.",
-    "5. Keep reason concise (at most 200 characters).",
-  ];
+  const parts: string[] = [];
 
   if (options?.priorQuestionStems && options.priorQuestionStems.length > 0) {
-    instructions.push(
-      "",
+    parts.push(
       "Prior questions verified in earlier batches (for cross-chunk duplicate detection):",
       JSON.stringify(options.priorQuestionStems, null, 2),
+      "",
     );
   }
 
-  instructions.push(
-    "",
+  parts.push(
     "Questions to solve blindly:",
     JSON.stringify(blindItems, null, 2),
   );
 
-  return instructions.join("\n");
+  return parts.join("\n");
+}
+
+export function buildBlindVerificationPrompt(
+  blindItems: readonly BlindQuestionPayload[],
+  options?: BuildBlindVerificationPromptOptions,
+): string {
+  return [
+    BLIND_VERIFIER_SYSTEM_PROMPT,
+    "",
+    buildBlindVerificationUserPayload(blindItems, options),
+  ].join("\n");
 }
 
 export function normalizeQuestionStem(text: string): string {
@@ -400,6 +428,8 @@ export interface VerifyQuestionsBlindlyOptions {
   skipSolverComputed?: boolean;
   allowUnconfiguredSkip?: boolean;
   allowFallbacks?: boolean;
+  signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
 }
 
 export interface BlindVerificationUsage {
@@ -496,6 +526,151 @@ function selectSafeFallbackVerifierSlug(
     return DEFAULT_VERIFIER_SLUG;
   }
   return FALLBACK_VERIFIER_SLUG;
+}
+
+function resolveSafeFallbackVerifier(
+  generatorSlug: string,
+  options?: VerifyQuestionsBlindlyOptions,
+): { fallbackSlug: string; fallbackModel: LanguageModel | undefined } {
+  const fallbackSlug = selectSafeFallbackVerifierSlug(
+    generatorSlug,
+    options?.fallbackVerifierSlug,
+  );
+  assertCrossFamilyVerifier(generatorSlug, fallbackSlug);
+
+  if (getModelFamily(fallbackSlug) === "anthropic") {
+    throw new IngestionError(
+      "CROSS_FAMILY_VIOLATION",
+      `Fallback verifier "${fallbackSlug}" is in the Anthropic family. Verifier must never fall back into Anthropic.`,
+      400,
+    );
+  }
+
+  const fallbackModel =
+    options?.fallbackVerifierModel ??
+    (options?.verifierModel && !options?.fallbackVerifierSlug
+      ? undefined
+      : getFallbackVerifierModel({
+          generatorSlug,
+          modelOverride: fallbackSlug,
+        }));
+
+  return { fallbackSlug, fallbackModel };
+}
+
+function deriveSafeFailoverCode(err: unknown, fallback = "PRIMARY_FAILED"): string {
+  if (err && typeof err === "object") {
+    const candidate = err as { code?: unknown; name?: unknown };
+    if (typeof candidate.code === "string" && candidate.code.trim().length > 0) {
+      return candidate.code.trim();
+    }
+    if (typeof candidate.code === "number" && Number.isFinite(candidate.code)) {
+      return String(candidate.code);
+    }
+    if (typeof candidate.name === "string" && candidate.name.trim().length > 0) {
+      return candidate.name.trim();
+    }
+  }
+  return fallback;
+}
+
+function extractVerifierSpanUsage(
+  result: unknown,
+  model: LanguageModel,
+  slug: string,
+): LlmUsageSnapshot {
+  const provenance = extractOpenRouterProvenance(result);
+  const rawUsage = (result as { usage?: Record<string, unknown> } | null)?.usage;
+  const inputTokens =
+    typeof rawUsage?.inputTokens === "number"
+      ? rawUsage.inputTokens
+      : typeof rawUsage?.promptTokens === "number"
+        ? rawUsage.promptTokens
+        : 0;
+  const outputTokens =
+    typeof rawUsage?.outputTokens === "number"
+      ? rawUsage.outputTokens
+      : typeof rawUsage?.completionTokens === "number"
+        ? rawUsage.completionTokens
+        : 0;
+  const totalTokens =
+    typeof rawUsage?.totalTokens === "number"
+      ? rawUsage.totalTokens
+      : inputTokens + outputTokens;
+  const modelIdFromInstance =
+    typeof (model as unknown as { modelId?: unknown })?.modelId === "string"
+      ? ((model as unknown as { modelId: string }).modelId || "").trim() || null
+      : null;
+  const servedModel = provenance.servedModel || modelIdFromInstance || slug || null;
+  const hasTokens = inputTokens > 0 || outputTokens > 0 || totalTokens > 0;
+  const costUsd =
+    provenance.costUsd > 0
+      ? provenance.costUsd
+      : hasTokens
+        ? estimateModelCostUsd(servedModel, { inputTokens, outputTokens, totalTokens })
+        : 0;
+  return {
+    servedModel,
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    costUsd: Number(costUsd.toFixed(6)),
+  };
+}
+
+async function invokeBlindVerifierModel(
+  model: LanguageModel,
+  slug: string,
+  messages: NonNullable<Parameters<typeof generateObject>[0]["messages"]>,
+  options?: VerifyQuestionsBlindlyOptions,
+  traceInfo?: { attempt?: number; failoverReason?: string },
+): Promise<
+  Awaited<
+    ReturnType<typeof generateObject<typeof strictBlindVerificationBatchSchema>>
+  >
+> {
+  const traceMeta: LlmTraceMeta = {
+    role: "quiz_verifier",
+    slug:
+      slug ||
+      String((model as unknown as { modelId?: unknown })?.modelId || "unknown"),
+    attempt: traceInfo?.attempt ?? 1,
+    ...(traceInfo?.failoverReason ? { failoverReason: traceInfo.failoverReason } : {}),
+  };
+
+  try {
+    const result = await withSameSlugRetry(
+      () =>
+        traceLlmCall(
+          traceMeta,
+          () =>
+            generateObject({
+              model,
+              schema: strictBlindVerificationBatchSchema,
+              temperature: 0.0,
+              maxOutputTokens: 8_192,
+              messages,
+              abortSignal: options?.signal,
+              maxRetries: 0,
+              experimental_telemetry: buildAiTelemetry(traceMeta),
+            }),
+          (res) => extractVerifierSpanUsage(res, model, slug),
+        ),
+      {
+        maxRetries: 1,
+        signal: options?.signal,
+        deadline: options?.deadline,
+        slug,
+      },
+    );
+    await recordSlugSuccess(slug);
+    return result;
+  } catch (err) {
+    if (!options?.signal?.aborted) {
+      await recordSlugFailure(slug, err);
+    }
+    throw err;
+  }
 }
 
 export async function verifyQuestionsBlindly<
@@ -605,6 +780,11 @@ export async function verifyQuestionsBlindly<
 
   let activeSlug = verifierSlug;
   let activeModel: LanguageModel = primaryModel;
+  const allowFallbacks =
+    options?.allowFallbacks ??
+    (options?.fallbackVerifierModel !== undefined);
+  let usingFallback = false;
+  let activeFailoverReason: string | undefined;
   const allVerdicts: BlindVerificationVerdict[] = [];
   let servedVerifierModel: string | null = null;
   let totalCostUsd = 0;
@@ -616,71 +796,96 @@ export async function verifyQuestionsBlindly<
 
   for (let c = 0; c < chunks.length; c++) {
     const chunkItems = chunks[c];
-    const prompt = buildBlindVerificationPrompt(chunkItems, {
+    const batchUserPayload = buildBlindVerificationUserPayload(chunkItems, {
       priorQuestionStems:
         priorBaseQuestions.length > 0 ? priorBaseQuestions : undefined,
     });
+    const verifierMessages = [
+      {
+        role: "system" as const,
+        content: BLIND_VERIFIER_SYSTEM_PROMPT,
+        providerOptions: EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+      },
+      {
+        role: "user" as const,
+        content: batchUserPayload,
+      },
+    ];
+
+    if (!usingFallback && allowFallbacks) {
+      const primaryOpen = await isSlugCircuitOpen(activeSlug);
+      if (primaryOpen) {
+        const { fallbackSlug, fallbackModel } = resolveSafeFallbackVerifier(
+          generatorSlug,
+          options,
+        );
+        if (fallbackModel) {
+          console.warn(
+            `[verifyQuestionsBlindly] Primary verifier circuit open for ${activeSlug}; skipping directly to cross-family fallback ${fallbackSlug}.`,
+          );
+          activeSlug = fallbackSlug;
+          activeModel = fallbackModel;
+          usingFallback = true;
+          activeFailoverReason = "CIRCUIT_OPEN";
+        }
+      }
+    }
 
     let rawResult: Awaited<
       ReturnType<typeof generateObject<typeof strictBlindVerificationBatchSchema>>
     >;
 
     try {
-      rawResult = await generateObject({
-        model: activeModel,
-        schema: strictBlindVerificationBatchSchema,
-        temperature: 0.0,
-        maxOutputTokens: 8_192,
-        prompt,
-      });
+      rawResult = await invokeBlindVerifierModel(
+        activeModel,
+        activeSlug,
+        verifierMessages,
+        options,
+        {
+          attempt: usingFallback ? 2 : 1,
+          ...(activeFailoverReason ? { failoverReason: activeFailoverReason } : {}),
+        },
+      );
     } catch (primaryError) {
       Sentry.captureException(primaryError, {
         tags: { component: "verify-questions", generatorSlug },
       });
-      const allowFallbacks =
-        options?.allowFallbacks ??
-        (options?.fallbackVerifierModel !== undefined);
 
-      if (!allowFallbacks) {
+      if (usingFallback || !allowFallbacks || options?.signal?.aborted) {
         throw primaryError;
       }
 
-      const fallbackSlug = selectSafeFallbackVerifierSlug(
-        generatorSlug,
-        options?.fallbackVerifierSlug,
-      );
-      assertCrossFamilyVerifier(generatorSlug, fallbackSlug);
-
-      if (getModelFamily(fallbackSlug) === "anthropic") {
-        throw new IngestionError(
-          "CROSS_FAMILY_VIOLATION",
-          `Fallback verifier "${fallbackSlug}" is in the Anthropic family. Verifier must never fall back into Anthropic.`,
-          400,
+      if (options?.deadline && !options.deadline.hasTimeForFallback()) {
+        console.warn(
+          `[verifyQuestionsBlindly] Skipping fallback verifier: remaining deadline budget (${options.deadline.remainingMs()}ms) below floor (${MIN_FALLBACK_REMAINING_MS}ms).`,
         );
+        throw primaryError;
       }
 
-      const fallbackModel =
-        options?.fallbackVerifierModel ??
-        (options?.verifierModel && !options?.fallbackVerifierSlug
-          ? undefined
-          : getFallbackVerifierModel({
-              generatorSlug,
-              modelOverride: fallbackSlug,
-            }));
+      const { fallbackSlug, fallbackModel } = resolveSafeFallbackVerifier(
+        generatorSlug,
+        options,
+      );
 
       if (!fallbackModel) {
         throw primaryError;
       }
 
+      const failoverReason = deriveSafeFailoverCode(primaryError);
       activeSlug = fallbackSlug;
       activeModel = fallbackModel;
-      rawResult = await generateObject({
-        model: fallbackModel,
-        schema: strictBlindVerificationBatchSchema,
-        temperature: 0.0,
-        maxOutputTokens: 8_192,
-        prompt,
-      });
+      usingFallback = true;
+      activeFailoverReason = failoverReason;
+      rawResult = await invokeBlindVerifierModel(
+        fallbackModel,
+        fallbackSlug,
+        verifierMessages,
+        options,
+        {
+          attempt: 2,
+          failoverReason,
+        },
+      );
     }
 
     const chunkVerdicts = rawResult.object.verdicts;

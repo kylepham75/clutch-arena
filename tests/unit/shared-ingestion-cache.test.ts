@@ -64,6 +64,7 @@ describe("Shared Ingestion Cache Bridge (Clutch Notes <-> Quiz Arena)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-key");
     resetQuotaLedgersForTests();
   });
 

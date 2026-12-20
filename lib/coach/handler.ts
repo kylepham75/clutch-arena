@@ -1,7 +1,12 @@
 import "server-only";
 import { Buffer } from "node:buffer";
 import { streamText, APICallError } from "ai";
-import { extractOpenRouterProvenance, getCoachModel } from "@/lib/ai/provider";
+import {
+  EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+  estimateModelCostUsd,
+  extractOpenRouterProvenance,
+  getCoachModel,
+} from "@/lib/ai/provider";
 import {
   coachRequestSchema,
   MAX_COACH_BODY_BYTES,
@@ -15,6 +20,7 @@ import {
   buildCoachMessages,
   buildCoachSystemPrompt,
 } from "@/lib/ai/coach-prompt";
+import { buildAiTelemetry, recordLlmSpan } from "@/lib/ai/tracing";
 import { IngestionError } from "@/lib/ingestion/errors";
 import { isAllowedOrigin } from "@/lib/utils";
 import { budgetSourceBlocks } from "@/lib/ai/budget-sources";
@@ -637,12 +643,27 @@ export function createCoachHandler(
       );
       const modelMessages = buildCoachMessages(recentMessages);
 
+      const coachSlug = String((model as any)?.modelId || "unknown");
+      const streamStartedAt = Date.now();
+      let spanRecorded = false;
+
       const result = streamText({
         model,
-        system,
-        messages: modelMessages,
+        messages: [
+          {
+            role: "system",
+            content: system,
+            providerOptions: EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+          },
+          ...modelMessages,
+        ],
         abortSignal: streamAbortController.signal,
         maxRetries: 0,
+        experimental_telemetry: buildAiTelemetry({
+          role: "coach",
+          slug: coachSlug,
+          tier: auth.tier,
+        }),
         onChunk: ({ chunk }) => {
           if (chunk.type === "text-delta" || chunk.type === "reasoning-delta") {
             hasEmittedOutput = true;
@@ -652,6 +673,35 @@ export function createCoachHandler(
           void settlePartialOnAbort();
         },
         onError: (event) => {
+          if (!spanRecorded) {
+            spanRecorded = true;
+            const errObj =
+              event.error && typeof event.error === "object"
+                ? (event.error as { code?: unknown; name?: unknown })
+                : null;
+            const errorCode =
+              typeof errObj?.code === "string" && errObj.code.trim().length > 0
+                ? errObj.code.trim()
+                : typeof errObj?.code === "number" && Number.isFinite(errObj.code)
+                  ? String(errObj.code)
+                  : typeof errObj?.name === "string" && errObj.name.trim().length > 0
+                    ? errObj.name.trim()
+                    : "UNKNOWN_ERROR";
+            recordLlmSpan({
+              role: "coach",
+              slug: coachSlug,
+              servedModel: null,
+              inputTokens: 0,
+              outputTokens: 0,
+              totalTokens: 0,
+              costUsd: 0,
+              latencyMs: Math.max(0, Date.now() - streamStartedAt),
+              attempt: 1,
+              ok: false,
+              errorCode,
+              timestamp: new Date().toISOString(),
+            });
+          }
           console.error(
             "[Coach Stream Error]",
             event.error instanceof Error ? event.error.message : event.error,
@@ -660,20 +710,53 @@ export function createCoachHandler(
         },
         onFinish: async (event) => {
           request.signal.removeEventListener("abort", forwardAbort);
-          if (isQuotaBypass && dependencies.recordCogs === undefined) {
-            return;
-          }
           const provenance = extractOpenRouterProvenance(event);
+          const inputTokens = event.usage?.inputTokens ?? 0;
+          const outputTokens = event.usage?.outputTokens ?? 0;
           const totalTokens =
-            event.usage?.totalTokens ??
-            ((event.usage?.inputTokens ?? 0) + (event.usage?.outputTokens ?? 0));
+            event.usage?.totalTokens ?? inputTokens + outputTokens;
+          const hasTokens =
+            totalTokens > 0 || inputTokens > 0 || outputTokens > 0;
           const costUsd =
             provenance.costUsd > 0
               ? provenance.costUsd
-              : Math.max(
-                  0.000001,
-                  Number(((totalTokens / 1_000_000) * 0.5).toFixed(6)),
-                );
+              : hasTokens
+                ? Math.max(
+                    0.000001,
+                    estimateModelCostUsd(
+                      provenance.servedModel ?? (model as any)?.modelId,
+                      {
+                        inputTokens: event.usage?.inputTokens,
+                        outputTokens: event.usage?.outputTokens,
+                        totalTokens,
+                      },
+                    ),
+                  )
+                : 0;
+          const servedModel =
+            provenance.servedModel ??
+            (typeof (model as any)?.modelId === "string"
+              ? ((model as any).modelId as string).trim() || null
+              : null);
+          if (!spanRecorded) {
+            spanRecorded = true;
+            recordLlmSpan({
+              role: "coach",
+              slug: coachSlug,
+              servedModel,
+              inputTokens,
+              outputTokens,
+              totalTokens,
+              costUsd,
+              latencyMs: Math.max(0, Date.now() - streamStartedAt),
+              attempt: 1,
+              ok: true,
+              timestamp: new Date().toISOString(),
+            });
+          }
+          if (isQuotaBypass && dependencies.recordCogs === undefined) {
+            return;
+          }
           try {
             await recordCogs(
               rateLimitKey,

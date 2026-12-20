@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "party:dev": "wrangler dev --port 1999",
     "party:deploy": "wrangler deploy",
-    "party:types": "wrangler types"
+    "party:types": "wrangler types",
+    "eval:live": "npx tsx scripts/eval-live.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^2.0.0",

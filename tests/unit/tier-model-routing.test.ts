@@ -6,14 +6,36 @@ import {
   DEFAULT_GENERATOR_SLUG,
   PRIORITY_GENERATOR_SLUG,
   DEFAULT_VERIFIER_SLUG,
+  FALLBACK_VERIFIER_SLUG,
   DEFAULT_VISION_SLUG,
+  DEFAULT_NOTES_GENERATOR_SLUG,
+  NOTES_FALLBACK_SLUG,
+  ALLOWED_NOTES_SLUGS,
+  NOTES_EXTRACTOR_SLUG,
+  NOTES_PLANNER_SLUG,
+  NOTES_WRITER_SLUG,
+  NOTES_CRITIC_SLUG,
+  NOTES_ESCALATION_SLUG,
+  ZDR_EXEMPT_SLUGS,
   OPENROUTER_PRIVACY_PROVIDER_CONFIG,
   OPENROUTER_VERIFIER_PROVIDER_CONFIG,
+  MODEL_ROUTE_ROLES,
+  MODEL_ROUTES,
+  modelRouteEntrySchema,
+  modelRoutesTableSchema,
+  isPinnedOpenRouterSlug,
+  validateEnvModelOverrides,
+  resolveRoute,
+  type ModelRouteRole,
   getModelFamily,
+  getOpenRouterProviderConfigForSlug,
+  buildOpenRouterExtraBody,
   assertCrossFamilyVerifier,
   getOpenRouterGeneratorModel,
   getGenerationModel,
   getNoteSummarizerModel,
+  getNotesCompilerModel,
+  getVisionModel,
   getDistillerModel,
   getVerifierModel,
   computePipelineVersion,
@@ -30,6 +52,10 @@ import {
   SONNET_MAX_INPUT_TOKENS,
   assertSonnetInputTokenGuard,
   computeDeckStageCostBreakdown,
+  MODEL_PRICE_TABLE,
+  estimateModelCostUsd,
+  EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+  computeNotesV2DeckCogsUsd,
 } from "@/lib/ai/provider";
 import {
   MCQ_GENERATION_TEMPERATURE,
@@ -117,7 +143,7 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       expect(freePrompt.settings.distractorRationale).toBe(false);
     });
 
-    it("routes note summarizer exclusively to Haiku 5.5, DeepSeek V4.1 Flash, or Gemini 2.5 Flash (never Sonnet)", () => {
+    it("routes note summarizer exclusively to Haiku 5.5, DeepSeek V4.1 Flash, or GPT-5 Nano (never Sonnet)", () => {
       // Mock OpenRouter key
       vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-mock-key");
       delete process.env.OPENROUTER_GENERATOR_MODEL;
@@ -149,14 +175,14 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       // Explicitly allowed Notes overrides
       expect(
         getNoteSummarizerModel("pro", {
-          modelOverride: "deepseek/deepseek-v4.1-flash-1017",
+          modelOverride: "deepseek/deepseek-v4.1-flash-1214",
         }).modelId,
-      ).toBe("deepseek/deepseek-v4.1-flash-1017");
+      ).toBe("deepseek/deepseek-v4.1-flash-1214");
       expect(
         getNoteSummarizerModel("pro", {
-          modelOverride: "google/gemini-2.5-flash",
+          modelOverride: "openai/gpt-5-nano",
         }).modelId,
-      ).toBe("google/gemini-2.5-flash");
+      ).toBe("openai/gpt-5-nano");
 
       // Disallowed Sonnet override falls back to Haiku 5.5
       expect(
@@ -166,8 +192,8 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       ).toBe("anthropic/claude-haiku-5.5");
     });
 
-    it("routes verifier for both tiers to deepseek/deepseek-v4.1-flash-1017", () => {
-      expect(DEFAULT_VERIFIER_SLUG).toBe("deepseek/deepseek-v4.1-flash-1017");
+    it("routes verifier for both tiers to deepseek/deepseek-v4.1-flash-1214", () => {
+      expect(DEFAULT_VERIFIER_SLUG).toBe("deepseek/deepseek-v4.1-flash-1214");
       expect(getModelFamily(DEFAULT_VERIFIER_SLUG)).toBe("deepseek");
 
       // Verifier must differ in family from generator
@@ -203,9 +229,70 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       ).toThrow(/Anthropic family/i);
     });
 
-    it("routes vision for flagged pages to Gemini Flash 2.5 lite", () => {
-      expect(DEFAULT_VISION_SLUG).toBe("google/gemini-2.5-flash-lite");
-      expect(getModelFamily(DEFAULT_VISION_SLUG)).toBe("google");
+    it("routes vision for flagged pages to openai/gpt-5-nano", () => {
+      expect(DEFAULT_VISION_SLUG).toBe("openai/gpt-5-nano");
+      expect(getModelFamily(DEFAULT_VISION_SLUG)).toBe("openai");
+    });
+
+    it("enforces per-slug ZDR, require_parameters, and omits reasoning on DeepSeek", () => {
+      expect(ZDR_EXEMPT_SLUGS.has("deepseek/deepseek-v4.1-flash-1214")).toBe(true);
+      expect(ZDR_EXEMPT_SLUGS.has("anthropic/claude-haiku-5.5")).toBe(false);
+      expect(ZDR_EXEMPT_SLUGS.has("openai/gpt-5-nano")).toBe(false);
+
+      // Anthropic: ZDR true, require_parameters true, data_collection deny
+      for (const slug of ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5"]) {
+        const cfg = getOpenRouterProviderConfigForSlug(slug);
+        expect(cfg.zdr).toBe(true);
+        expect(cfg.require_parameters).toBe(true);
+        expect(cfg.data_collection).toBe("deny");
+      }
+
+      // OpenAI: ZDR true, require_parameters true, data_collection deny
+      for (const slug of ["openai/gpt-5-nano", "openai/gpt-4o-mini"]) {
+        const cfg = getOpenRouterProviderConfigForSlug(slug);
+        expect(cfg.zdr).toBe(true);
+        expect(cfg.require_parameters).toBe(true);
+        expect(cfg.data_collection).toBe("deny");
+      }
+
+      // DeepSeek: ZDR false, require_parameters false, data_collection deny, reasoning omitted when not needed
+      const dsCfg = getOpenRouterProviderConfigForSlug("deepseek/deepseek-v4.1-flash-1214");
+      expect(dsCfg.zdr).toBe(false);
+      expect(dsCfg.require_parameters).toBe(false);
+      expect(dsCfg.data_collection).toBe("deny");
+
+      const dsNoReasoning = buildOpenRouterExtraBody("deepseek/deepseek-v4.1-flash-1214");
+      expect("reasoning" in dsNoReasoning).toBe(false);
+
+      const dsEffortNone = buildOpenRouterExtraBody("deepseek/deepseek-v4.1-flash-1214", {
+        reasoningEffort: "none",
+      });
+      expect("reasoning" in dsEffortNone).toBe(false);
+
+      const dsEffortLow = buildOpenRouterExtraBody("deepseek/deepseek-v4.1-flash-1214", {
+        reasoningEffort: "low",
+      });
+      expect(dsEffortLow.reasoning).toEqual({ effort: "low" });
+    });
+
+    it("getVisionModel resolves openai/gpt-5-nano, rejects unpinned slugs, and fails closed without API key", () => {
+      vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-mock-key");
+      delete process.env.OPENROUTER_VISION_MODEL;
+      expect(getVisionModel().modelId).toBe("openai/gpt-5-nano");
+      expect(() => getVisionModel({ modelOverride: "openrouter/auto" })).toThrow();
+
+      vi.stubEnv("OPENROUTER_API_KEY", "");
+      expect(() => getVisionModel()).toThrow(/AI service is not configured/i);
+    });
+
+    it("getDistillerModel and getNotesCompilerModel throw AI_NOT_CONFIGURED (503) without API key instead of fabricating keys", () => {
+      vi.stubEnv("OPENROUTER_API_KEY", "");
+      vi.stubEnv("GEMINI_API_KEY", "");
+      vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "");
+      vi.stubEnv("GROQ_API_KEY", "");
+
+      expect(() => getNotesCompilerModel("writer")).toThrow(/AI service is not configured/i);
+      expect(() => getDistillerModel()).toThrow(/AI service is not configured/i);
     });
   });
 
@@ -290,17 +377,17 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
 
       const pipelineVer = computePipelineVersion(
         prov.servedModel!,
-        "deepseek/deepseek-v4.1-flash-1017:served-id",
+        "deepseek/deepseek-v4.1-flash-1214:served-id",
       );
       expect(pipelineVer).toContain("anthropic/claude-haiku-5.5:exact-build-2026");
-      expect(pipelineVer).toContain("deepseek/deepseek-v4.1-flash-1017:served-id");
+      expect(pipelineVer).toContain("deepseek/deepseek-v4.1-flash-1214:served-id");
     });
   });
 
   describe("3. Caps (Free vs Paid Tier Benefit & Rolling Quota)", () => {
-    it("configures free tier (contender) caps: 72h/30d rolling quota, 5 items, 1 regen, notes enabled", () => {
+    it("configures free tier (contender) caps: 72h/30d rolling quota, 15 items, 1 regen, notes enabled", () => {
       const free = TIER_LIMITS.contender;
-      expect(free.maxQuestionsPerRun).toBe(5);
+      expect(free.maxQuestionsPerRun).toBe(15);
       expect(free.maxFilesPerUpload).toBe(1);
       expect(free.freeRegenerationsPerDeck).toBe(1);
       expect(free.canUseClutchNotes).toBe(true);
@@ -361,7 +448,7 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
 
     it("presents distinct rolling quota tier benefits in PRICING_PLANS", () => {
       const contenderPlan = PRICING_PLANS.find((p) => p.id === "contender")!;
-      expect(contenderPlan.featuresEn.some((f) => f.includes("5 questions/pack"))).toBe(true);
+      expect(contenderPlan.featuresEn.some((f) => f.includes("15 questions/pack"))).toBe(true);
       expect(contenderPlan.featuresEn.some((f) => f.includes("every 3 days; 0% on shared cache"))).toBe(true);
       expect(contenderPlan.featuresEn.some((f) => f.includes("1-section Clutch Notes & AI Coach inside quota"))).toBe(true);
       expect(contenderPlan.featuresEn.some((f) => f.includes("no distractor rationale"))).toBe(true);
@@ -538,6 +625,395 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
         cache_hit: false,
         cascaded: false,
       });
+    });
+  });
+
+  describe("6. Model Price Table, Cost Estimator, Ephemeral Cache & Vietnamese Token Estimation", () => {
+    it("exports MODEL_PRICE_TABLE for all 5 active pinned slugs", () => {
+      expect(Object.keys(MODEL_PRICE_TABLE).sort()).toEqual([
+        "anthropic/claude-haiku-5.5",
+        "anthropic/claude-sonnet-5.5",
+        "deepseek/deepseek-v4.1-flash-1214",
+        "openai/gpt-4o-mini",
+        "openai/gpt-5-nano",
+      ]);
+      expect(MODEL_PRICE_TABLE["anthropic/claude-haiku-5.5"]).toEqual({
+        inputPerMillion: 0.1,
+        outputPerMillion: 0.5,
+        cliffThresholdTokens: 100_000,
+        cliffMultiplier: 5,
+      });
+      expect(MODEL_PRICE_TABLE["anthropic/claude-sonnet-5.5"]).toEqual({
+        inputPerMillion: 2.0,
+        outputPerMillion: 10.0,
+      });
+      expect(MODEL_PRICE_TABLE["deepseek/deepseek-v4.1-flash-1214"]).toEqual({
+        inputPerMillion: 0.034,
+        outputPerMillion: 0.6,
+      });
+      expect(MODEL_PRICE_TABLE["openai/gpt-5-nano"]).toEqual({
+        inputPerMillion: 0.05,
+        outputPerMillion: 0.4,
+      });
+      expect(MODEL_PRICE_TABLE["openai/gpt-4o-mini"]).toEqual({
+        inputPerMillion: 0.15,
+        outputPerMillion: 0.6,
+      });
+    });
+
+    it("estimates Sonnet input/output cost, normalizes :suffix tags, and returns 0 when usage is absent", () => {
+      expect(estimateModelCostUsd("anthropic/claude-sonnet-5.5")).toBe(0);
+
+      // 10,000 input ($2/M = $0.02) + 2,000 output ($10/M = $0.02) = $0.04
+      expect(
+        estimateModelCostUsd("anthropic/claude-sonnet-5.5", {
+          inputTokens: 10_000,
+          outputTokens: 2_000,
+        }),
+      ).toBe(0.04);
+
+      // :suffix normalization + whitespace/casing
+      expect(
+        estimateModelCostUsd("  ANTHROPIC/CLAUDE-HAIKU-5.5:exact-build  ", {
+          inputTokens: 50_000,
+          outputTokens: 10_000,
+        }),
+      ).toBe(0.01); // 0.005 + 0.005
+    });
+
+    it("applies Haiku 5.5 5x price cliff at >= 100K input tokens", () => {
+      // Below cliff: 99,999 input ($0.10/M) + 10,000 output ($0.50/M)
+      const belowCliff = estimateModelCostUsd("anthropic/claude-haiku-5.5", {
+        inputTokens: 99_999,
+        outputTokens: 10_000,
+      });
+      expect(belowCliff).toBe(0.015);
+
+      // At cliff: 100,000 input ($0.50/M = $0.05) + 10,000 output ($2.50/M = $0.025) = $0.075
+      const atCliff = estimateModelCostUsd("anthropic/claude-haiku-5.5", {
+        inputTokens: 100_000,
+        outputTokens: 10_000,
+      });
+      expect(atCliff).toBe(0.075);
+    });
+
+    it("splits totalTokens 75% input / 25% output and falls back to $0.50/M for unknown slugs", () => {
+      // Haiku below cliff with 40,000 totalTokens => 30,000 in ($0.003) + 10,000 out ($0.005) = $0.008
+      expect(
+        estimateModelCostUsd("anthropic/claude-haiku-5.5", { totalTokens: 40_000 }),
+      ).toBe(0.008);
+
+      // Haiku at cliff via totalTokens: 140,000 * 0.75 = 105,000 >= 100,000 => 5x
+      // 105,000 * $0.50/M ($0.0525) + 35,000 * $2.50/M ($0.0875) = $0.14
+      expect(
+        estimateModelCostUsd("anthropic/claude-haiku-5.5", { totalTokens: 140_000 }),
+      ).toBe(0.14);
+
+      // Unknown slug fallback ($0.50/M)
+      expect(
+        estimateModelCostUsd("unknown/custom-model", {
+          inputTokens: 100_000,
+          outputTokens: 100_000,
+        }),
+      ).toBe(0.1);
+      expect(
+        estimateModelCostUsd(null, { totalTokens: 200_000 }),
+      ).toBe(0.1);
+    });
+
+    it("uses modelSlug and input/output tokens in computeNotesV2DeckCogsUsd when telemetryCostUsd is absent", () => {
+      const cogs = computeNotesV2DeckCogsUsd({
+        modelSlug: "anthropic/claude-haiku-5.5:exact-build",
+        inputTokens: 50_000,
+        outputTokens: 10_000,
+        visionCostUsd: 0.002,
+      });
+      expect(cogs).toBe(0.012);
+
+      const cogsTotalWithSlug = computeNotesV2DeckCogsUsd({
+        modelSlug: "anthropic/claude-haiku-5.5",
+        totalTokens: 40_000,
+      });
+      expect(cogsTotalWithSlug).toBe(0.008);
+    });
+
+    it("exports EPHEMERAL_CACHE_PROVIDER_OPTIONS for OpenRouter and Anthropic", () => {
+      expect(EPHEMERAL_CACHE_PROVIDER_OPTIONS).toEqual({
+        openrouter: { cacheControl: { type: "ephemeral" } },
+        anthropic: { cacheControl: { type: "ephemeral" } },
+      });
+    });
+
+    it("estimates Vietnamese and non-ASCII text at 0.5 tokens/char while keeping pure ASCII at 0.25 tokens/char", () => {
+      // Pure ASCII remains Math.ceil(length / 4)
+      expect(estimateTokenCount("abcd".repeat(25))).toBe(25);
+
+      // Vietnamese diacritic characters (all > 0x7f) estimate at 0.5 tokens/char
+      const viDiacritics = "ếộưđă".repeat(10); // 50 non-ASCII chars => 25 tokens (vs 13 under length/4)
+      expect(estimateTokenCount(viDiacritics)).toBe(25);
+
+      // Triggers HAIKU_TOKEN_CLIFF_THRESHOLD (90K) before 100K real tokens on dense Vietnamese text
+      // 181,000 Vietnamese non-ASCII chars => 90,500 estimated tokens (> 90K) even though length/4 = 45,250
+      const denseViPrompt = "ế".repeat(181_000);
+      expect(estimateTokenCount(denseViPrompt)).toBe(90_500);
+      expect(estimateTokenCount(denseViPrompt)).toBeGreaterThan(HAIKU_TOKEN_CLIFF_THRESHOLD);
+
+      const cliff = assertPromptTokenCliff(denseViPrompt, "anthropic/claude-haiku-5.5");
+      expect(cliff.isCliffWarning).toBe(true);
+    });
+  });
+
+  describe("Declarative MODEL_ROUTES & resolveRoute (Item 13)", () => {
+    const ALL_ROUTE_ENV_VARS = Array.from(
+      new Set(
+        Object.values(MODEL_ROUTES).flatMap((entry) => entry.envOverrides ?? []),
+      ),
+    );
+
+    const clearModelRouteEnvVars = () => {
+      for (const envVar of ALL_ROUTE_ENV_VARS) {
+        delete process.env[envVar];
+      }
+      delete process.env.AI_PROVIDER;
+      delete process.env.NOTES_AI_MODEL;
+    };
+
+    beforeEach(() => {
+      vi.unstubAllEnvs();
+      clearModelRouteEnvVars();
+      vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-mock-key");
+    });
+
+    it("validates every entry in MODEL_ROUTES via Zod with pinned slugs and zero gemini-2.5 references", () => {
+      expect(() => modelRoutesTableSchema.parse(MODEL_ROUTES)).not.toThrow();
+      expect(Object.keys(MODEL_ROUTES).sort()).toEqual([...MODEL_ROUTE_ROLES].sort());
+
+      for (const role of MODEL_ROUTE_ROLES) {
+        const entry = MODEL_ROUTES[role];
+        expect(() => modelRouteEntrySchema.parse(entry)).not.toThrow();
+        expect(entry.role).toBe(role);
+        expect(isPinnedOpenRouterSlug(entry.primary)).toBe(true);
+        expect(entry.primary.toLowerCase()).not.toContain("gemini-2.5");
+
+        for (const fallbackSlug of entry.fallbacks) {
+          expect(isPinnedOpenRouterSlug(fallbackSlug)).toBe(true);
+          expect(fallbackSlug.toLowerCase()).not.toContain("gemini-2.5");
+        }
+      }
+    });
+
+    it("resolves all 14 ModelRouteRole values with expected slug, fallbacks, reasoning, maxTokens, and family", () => {
+      const expectations: Record<
+        ModelRouteRole,
+        {
+          slug: string;
+          fallbacks: string[];
+          reasoning: "low" | "medium" | "high" | "none";
+          maxTokens: number;
+          family: string;
+          allowFallbacks: boolean;
+        }
+      > = {
+        quiz_free: {
+          slug: DEFAULT_GENERATOR_SLUG,
+          fallbacks: [NOTES_FALLBACK_SLUG, DEFAULT_VERIFIER_SLUG],
+          reasoning: "low",
+          maxTokens: 8_192,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        quiz_paid: {
+          slug: PRIORITY_GENERATOR_SLUG,
+          fallbacks: [
+            DEFAULT_GENERATOR_SLUG,
+            NOTES_FALLBACK_SLUG,
+            DEFAULT_VERIFIER_SLUG,
+          ],
+          reasoning: "low",
+          maxTokens: 8_192,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        quiz_distiller: {
+          slug: DEFAULT_GENERATOR_SLUG,
+          fallbacks: [],
+          reasoning: "low",
+          maxTokens: 4_096,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        quiz_verifier: {
+          slug: DEFAULT_VERIFIER_SLUG,
+          fallbacks: [FALLBACK_VERIFIER_SLUG],
+          reasoning: "none",
+          maxTokens: 8_192,
+          family: "deepseek",
+          allowFallbacks: false,
+        },
+        quiz_verifier_fallback: {
+          slug: FALLBACK_VERIFIER_SLUG,
+          fallbacks: [],
+          reasoning: "low",
+          maxTokens: 8_192,
+          family: "openai",
+          allowFallbacks: false,
+        },
+        notes_free: {
+          slug: DEFAULT_NOTES_GENERATOR_SLUG,
+          fallbacks: [NOTES_FALLBACK_SLUG, DEFAULT_VERIFIER_SLUG],
+          reasoning: "none",
+          maxTokens: 8_192,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        notes_paid: {
+          slug: DEFAULT_NOTES_GENERATOR_SLUG,
+          fallbacks: [NOTES_FALLBACK_SLUG, DEFAULT_VERIFIER_SLUG],
+          reasoning: "none",
+          maxTokens: 8_192,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        notes_extractor: {
+          slug: NOTES_EXTRACTOR_SLUG,
+          fallbacks: [],
+          reasoning: "none",
+          maxTokens: 8_192,
+          family: "deepseek",
+          allowFallbacks: true,
+        },
+        notes_planner: {
+          slug: NOTES_PLANNER_SLUG,
+          fallbacks: [NOTES_ESCALATION_SLUG],
+          reasoning: "none",
+          maxTokens: 4_096,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        notes_writer: {
+          slug: NOTES_WRITER_SLUG,
+          fallbacks: [NOTES_ESCALATION_SLUG],
+          reasoning: "none",
+          maxTokens: 8_192,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        notes_critic: {
+          slug: NOTES_CRITIC_SLUG,
+          fallbacks: [],
+          reasoning: "none",
+          maxTokens: 4_096,
+          family: "deepseek",
+          allowFallbacks: true,
+        },
+        notes_escalation: {
+          slug: NOTES_ESCALATION_SLUG,
+          fallbacks: [],
+          reasoning: "low",
+          maxTokens: 8_192,
+          family: "openai",
+          allowFallbacks: true,
+        },
+        coach: {
+          slug: DEFAULT_GENERATOR_SLUG,
+          fallbacks: [],
+          reasoning: "low",
+          maxTokens: 2_048,
+          family: "anthropic",
+          allowFallbacks: true,
+        },
+        vision: {
+          slug: DEFAULT_VISION_SLUG,
+          fallbacks: [],
+          reasoning: "low",
+          maxTokens: 4_096,
+          family: "openai",
+          allowFallbacks: true,
+        },
+      };
+
+      for (const role of MODEL_ROUTE_ROLES) {
+        const resolved = resolveRoute(role);
+        const expected = expectations[role];
+        expect(resolved.role).toBe(role);
+        expect(resolved.slug).toBe(expected.slug);
+        expect(resolved.fallbacks).toEqual(expected.fallbacks);
+        expect(resolved.reasoning).toBe(expected.reasoning);
+        expect(resolved.maxTokens).toBe(expected.maxTokens);
+        expect(resolved.family).toBe(expected.family);
+        expect(resolved.allowFallbacks).toBe(expected.allowFallbacks);
+        expect(resolved.model.modelId).toBe(expected.slug);
+      }
+    });
+
+    it("degrades quiz_paid to DEFAULT_GENERATOR_SLUG and notes_paid to NOTES_FALLBACK_SLUG", () => {
+      const degradedQuiz = resolveRoute("quiz_paid", { degraded: true });
+      expect(degradedQuiz.slug).toBe(DEFAULT_GENERATOR_SLUG);
+      expect(degradedQuiz.model.modelId).toBe(DEFAULT_GENERATOR_SLUG);
+
+      const degradedNotes = resolveRoute("notes_paid", { degraded: true });
+      expect(degradedNotes.slug).toBe(NOTES_FALLBACK_SLUG);
+      expect(degradedNotes.reasoning).toBe("low");
+      expect(degradedNotes.model.modelId).toBe(NOTES_FALLBACK_SLUG);
+    });
+
+    it("validates env model overrides via validateEnvModelOverrides()", () => {
+      // Unset / empty env vars are valid
+      expect(validateEnvModelOverrides()).toEqual({ valid: true, errors: [] });
+
+      // Valid overrides pass
+      vi.stubEnv("OPENROUTER_GENERATOR_MODEL", DEFAULT_GENERATOR_SLUG);
+      vi.stubEnv("OPENROUTER_NOTES_MODEL", "openai/gpt-5-nano");
+      vi.stubEnv("OPENROUTER_VERIFIER_MODEL", "openai/gpt-4o-mini");
+      expect(validateEnvModelOverrides()).toEqual({ valid: true, errors: [] });
+
+      // Unpinned env var fails
+      vi.stubEnv("OPENROUTER_GENERATOR_MODEL", "openrouter/auto");
+      const unpinnedResult = validateEnvModelOverrides();
+      expect(unpinnedResult.valid).toBe(false);
+      expect(
+        unpinnedResult.errors.some((err) =>
+          err.includes("OPENROUTER_GENERATOR_MODEL"),
+        ),
+      ).toBe(true);
+
+      // Disallowed Notes override fails
+      vi.stubEnv("OPENROUTER_GENERATOR_MODEL", DEFAULT_GENERATOR_SLUG);
+      vi.stubEnv("OPENROUTER_NOTES_MODEL", "anthropic/claude-sonnet-5.5");
+      const notesDisallowedResult = validateEnvModelOverrides();
+      expect(notesDisallowedResult.valid).toBe(false);
+      expect(
+        notesDisallowedResult.errors.some((err) =>
+          err.includes("OPENROUTER_NOTES_MODEL"),
+        ),
+      ).toBe(true);
+
+      // Anthropic verifier override fails disallowAnthropic
+      vi.stubEnv("OPENROUTER_NOTES_MODEL", "openai/gpt-5-nano");
+      vi.stubEnv("OPENROUTER_VERIFIER_MODEL", "anthropic/claude-haiku-5.5");
+      const verifierAnthropicResult = validateEnvModelOverrides();
+      expect(verifierAnthropicResult.valid).toBe(false);
+      expect(
+        verifierAnthropicResult.errors.some((err) =>
+          err.includes("OPENROUTER_VERIFIER_MODEL"),
+        ),
+      ).toBe(true);
+    });
+
+    it('routes getGenerationModel("notes") through OpenRouter Notes (ALLOWED_NOTES_SLUGS), never Gemini 2.5', () => {
+      vi.stubEnv("GEMINI_API_KEY", "mock-gemini-key");
+      vi.stubEnv("NOTES_AI_MODEL", "gemini-2.5-flash");
+
+      const notesModel = getGenerationModel("notes") as { modelId?: string };
+      expect(notesModel.modelId).toBeDefined();
+      expect(ALLOWED_NOTES_SLUGS as readonly string[]).toContain(notesModel.modelId);
+      expect(notesModel.modelId?.toLowerCase()).not.toContain("gemini-2.5");
+
+      // Even with a disallowed Sonnet override, tier="notes" stays restricted to ALLOWED_NOTES_SLUGS
+      const clampedModel = getGenerationModel("notes", {
+        modelOverride: "anthropic/claude-sonnet-5.5",
+      }) as { modelId?: string };
+      expect(clampedModel.modelId).toBe(DEFAULT_NOTES_GENERATOR_SLUG);
     });
   });
 });

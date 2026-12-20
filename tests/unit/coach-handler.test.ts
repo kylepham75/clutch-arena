@@ -23,6 +23,7 @@ import {
   MAX_COACH_HISTORY,
 } from "@/lib/schemas/coach";
 import { cleanCoachMathArtifacts } from "@/lib/math/latex";
+import { EPHEMERAL_CACHE_PROVIDER_OPTIONS } from "@/lib/ai/provider";
 import type { ParsedDocument } from "@/lib/schemas/ingestion";
 import { studyText } from "../helpers/documents";
 
@@ -163,6 +164,57 @@ describe("coach HTTP handler", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("passes system prompt as messages[0] with EPHEMERAL_CACHE_PROVIDER_OPTIONS", async () => {
+    const doStreamMock = vi.fn(async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "d1" });
+          controller.enqueue({ type: "text-delta", id: "d1", delta: "Cached coach reply." });
+          controller.enqueue({ type: "text-end", id: "d1" });
+          controller.enqueue({
+            type: "finish",
+            finishReason: "stop",
+            usage: { inputTokens: 50, outputTokens: 20, totalTokens: 70 },
+          });
+          controller.close();
+        },
+      }),
+    }));
+    const mockModel: any = {
+      specificationVersion: "v2",
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      supportedUrls: {},
+      doStream: doStreamMock,
+    };
+
+    const handler = createCoachHandler({ getModel: () => mockModel });
+    const res = await handler(
+      coachRequest({
+        messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Explain price elasticity" }] }],
+        document: { fileName: doc.fileName, sources: doc.sources },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    await res.text();
+
+    expect(doStreamMock).toHaveBeenCalledTimes(1);
+    const streamCall = (doStreamMock.mock.calls as any[])[0]?.[0];
+    const promptMessages = streamCall?.prompt;
+    expect(Array.isArray(promptMessages)).toBe(true);
+    expect(promptMessages[0]).toMatchObject({
+      role: "system",
+      providerOptions: EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+    });
+    expect(promptMessages[0].providerOptions.openrouter.cacheControl.type).toBe("ephemeral");
+    expect(typeof promptMessages[0].content).toBe("string");
+    expect(promptMessages[0].content).toContain("ClutchArena study coach");
+    expect(promptMessages[1]).toMatchObject({
+      role: "user",
+    });
   });
 
   it("caps coach source context to matched citation block + surrounding neighbors (~1,500 tokens) and trims history to last 6 messages", () => {
@@ -487,6 +539,72 @@ describe("coach HTTP handler", () => {
     // Math.max(0.000001, Number(((150 / 1_000_000) * 0.5).toFixed(6))) = 0.000075
     expect(costUsd).toBe(0.000075);
     expect(reservedUsd).toBe(0);
+  });
+
+  it("settles slug-based estimateModelCostUsd in onFinish when provenance cost is missing or zero", async () => {
+    const haikuMockModel: any = {
+      specificationVersion: "v2",
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      supportedUrls: {},
+      doStream: vi.fn(async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({
+              type: "text-start",
+              id: "delta-haiku",
+            });
+            controller.enqueue({
+              type: "text-delta",
+              id: "delta-haiku",
+              delta: "Haiku coaching response.",
+            });
+            controller.enqueue({
+              type: "text-end",
+              id: "delta-haiku",
+            });
+            controller.enqueue({
+              type: "finish",
+              finishReason: "stop",
+              usage: { inputTokens: 10_000, outputTokens: 2_000, totalTokens: 12_000 },
+            });
+            controller.close();
+          },
+        }),
+      })),
+    };
+
+    const recordCogsMock = vi.fn(async (..._args: any[]) => ({
+      ledger: {} as any,
+      cogsStatus: { mode: "full", remainingBudgetUsd: 1 } as any,
+      quota: {} as any,
+    }));
+
+    const handler = createCoachHandler({
+      getModel: () => haikuMockModel,
+      recordCogs: recordCogsMock,
+      verifyAuth: vi.fn(async () => ({
+        authenticated: true as const,
+        user: { id: "user-haiku-1", email: "haiku@example.com" } as any,
+        tier: "pro" as const,
+        tierExpiresAt: null,
+      })),
+    });
+
+    const res = await handler(
+      coachRequest({
+        messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Explain elasticity" }] }],
+        document: { fileName: doc.fileName, sources: doc.sources },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    await res.text();
+
+    expect(recordCogsMock).toHaveBeenCalledTimes(1);
+    const [, , costUsd] = recordCogsMock.mock.calls[0];
+    // Haiku 5.5: (10,000 / 1M) * $0.10 + (2,000 / 1M) * $0.50 = $0.002 (NOT flat $0.50/M = $0.006)
+    expect(costUsd).toBe(0.002);
   });
 
   it("sanitizes stream errors without leaking sensitive details", async () => {

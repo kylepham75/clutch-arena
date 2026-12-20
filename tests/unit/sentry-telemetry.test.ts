@@ -8,6 +8,8 @@ const initMock = vi.fn();
 vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...args),
   init: (...args: unknown[]) => initMock(...args),
+  startSpan: (_opts: unknown, cb: (span: { setAttribute: ReturnType<typeof vi.fn> }) => unknown) =>
+    cb({ setAttribute: vi.fn() }),
 }));
 
 vi.mock("@/lib/auth/server-guard", () => ({

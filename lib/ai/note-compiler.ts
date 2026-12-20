@@ -38,6 +38,18 @@ import {
   repairCorruptedLatex,
   ensureInlineMathDelimiters,
 } from "@/lib/math/latex";
+import {
+  withSameSlugRetry,
+  isSlugCircuitOpen,
+  recordSlugFailure,
+  recordSlugSuccess,
+} from "./resilience";
+import { buildAiTelemetry, traceLlmCall } from "@/lib/ai/tracing";
+
+const EPHEMERAL_CACHE_PROVIDER_OPTIONS = {
+  openrouter: { cacheControl: { type: "ephemeral" as const } },
+  anthropic: { cacheControl: { type: "ephemeral" as const } },
+};
 
 /**
  * Guarantees 100% artifact ownership across formulas and atoms,
@@ -354,6 +366,158 @@ export function buildDeterministicBlueprintFallback(input: {
   return ensureBlueprintArtifactOwnership(rawBlueprint, input);
 }
 
+function getModelSlug(model: LanguageModel): string {
+  return String(
+    (model as any)?.modelId ||
+      (model as any)?.id ||
+      (model as any)?.provider ||
+      "unknown",
+  );
+}
+
+function deriveSafeFailoverReason(err: unknown): string {
+  if (err && typeof err === "object") {
+    const candidate = err as { code?: unknown; name?: unknown };
+    if (typeof candidate.code === "string" && candidate.code.trim().length > 0) {
+      return candidate.code.trim();
+    }
+    if (typeof candidate.code === "number" && Number.isFinite(candidate.code)) {
+      return String(candidate.code);
+    }
+    if (typeof candidate.name === "string" && candidate.name.trim().length > 0) {
+      return candidate.name.trim();
+    }
+  }
+  return "PRIMARY_FAILED";
+}
+
+function expectsAttemptArgs(
+  fn: (model: LanguageModel, attempt: number, failoverReason?: string) => Promise<unknown>,
+): boolean {
+  if (fn.length > 1) return true;
+  const impl = (fn as { getMockImplementation?: () => ((...args: unknown[]) => unknown) | undefined }).getMockImplementation?.();
+  return typeof impl === "function" && impl.length > 1;
+}
+
+/**
+ * Executes an async operation across candidate models in order, skipping open
+ * circuit breakers (unless all are open), retrying transient errors once on the
+ * same slug, and failing over to subsequent models on error.
+ */
+export async function runWithModelFailover<T>(
+  models: LanguageModel[],
+  fn: (model: LanguageModel, attempt: number, failoverReason?: string) => Promise<T>,
+  options?: { signal?: AbortSignal; maxRetries?: number },
+): Promise<T> {
+  if (!Array.isArray(models) || models.length === 0) {
+    throw new Error("runWithModelFailover requires at least one model.");
+  }
+
+  const closedModels: LanguageModel[] = [];
+  for (const candidateModel of models) {
+    const slug = getModelSlug(candidateModel);
+    if (!(await isSlugCircuitOpen(slug))) {
+      closedModels.push(candidateModel);
+    }
+  }
+  const candidateList = closedModels.length > 0 ? closedModels : models;
+
+  let lastError: unknown;
+  for (let i = 0; i < candidateList.length; i++) {
+    const candidateModel = candidateList[i];
+    const slug = getModelSlug(candidateModel);
+    const attempt = i + 1;
+    const failoverReason =
+      i > 0 && lastError ? deriveSafeFailoverReason(lastError) : undefined;
+    try {
+      const invoke = () =>
+        expectsAttemptArgs(fn)
+          ? fn(candidateModel, attempt, failoverReason)
+          : (fn as (model: LanguageModel) => Promise<T>)(candidateModel);
+      const result = await withSameSlugRetry(invoke, {
+        maxRetries: options?.maxRetries ?? 1,
+        signal: options?.signal,
+        slug,
+      });
+      await recordSlugSuccess(slug);
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (options?.signal?.aborted) {
+        throw err;
+      }
+      await recordSlugFailure(slug, err);
+    }
+  }
+  throw lastError;
+}
+
+function collectCandidateModels(
+  primary?: LanguageModel,
+  fallbacks?: LanguageModel[],
+): LanguageModel[] {
+  return Array.from(
+    new Set(
+      [primary, ...(fallbacks ?? [])].filter((m): m is LanguageModel => Boolean(m)),
+    ),
+  );
+}
+
+function extractCompilerUsageFields(res: unknown, activeModel: LanguageModel) {
+  const usage = (res as any)?.usage;
+  const inputTokens =
+    typeof usage?.inputTokens === "number"
+      ? usage.inputTokens
+      : typeof usage?.promptTokens === "number"
+        ? usage.promptTokens
+        : 0;
+  const outputTokens =
+    typeof usage?.outputTokens === "number"
+      ? usage.outputTokens
+      : typeof usage?.completionTokens === "number"
+        ? usage.completionTokens
+        : 0;
+  const totalTokens =
+    typeof usage?.totalTokens === "number"
+      ? usage.totalTokens
+      : inputTokens + outputTokens;
+  const costUsd =
+    (res as any)?.providerMetadata?.openrouter?.usage?.cost ??
+    (res as any)?.experimental_providerMetadata?.openrouter?.usage?.cost ??
+    0;
+  const servedModel =
+    (res as any)?.response?.modelId ??
+    (res as any)?.modelId ??
+    (activeModel as any)?.modelId;
+  return {
+    servedModel: typeof servedModel === "string" ? servedModel : null,
+    inputTokens: Number.isFinite(inputTokens) ? inputTokens : 0,
+    outputTokens: Number.isFinite(outputTokens) ? outputTokens : 0,
+    totalTokens: Number.isFinite(totalTokens) ? totalTokens : 0,
+    costUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : 0,
+  };
+}
+
+function emitCompilerUsage(
+  onUsage:
+    | ((info: {
+        totalTokens?: number;
+        costUsd?: number;
+        servedModel?: string;
+      }) => void)
+    | undefined,
+  res: unknown,
+  activeModel: LanguageModel,
+): void {
+  if (!onUsage) return;
+  const extracted = extractCompilerUsageFields(res, activeModel);
+  onUsage({
+    totalTokens: extracted.totalTokens,
+    costUsd: extracted.costUsd,
+    servedModel: extracted.servedModel ?? undefined,
+  });
+}
+
 /**
  * Plans a global DocumentBlueprint using structured LLM synthesis,
  * falling back deterministically on failure or when no model is provided.
@@ -368,6 +532,7 @@ export async function planDocumentBlueprint(input: {
   focus?: string;
   isShortNote?: boolean;
   model?: LanguageModel;
+  fallbackModels?: LanguageModel[];
   signal?: AbortSignal;
   onUsage?: (info: {
     totalTokens?: number;
@@ -375,38 +540,45 @@ export async function planDocumentBlueprint(input: {
     servedModel?: string;
   }) => void;
 }): Promise<DocumentBlueprint> {
-  if (!input.model) {
+  const candidateModels = collectCandidateModels(input.model, input.fallbackModels);
+  if (candidateModels.length === 0) {
     return buildDeterministicBlueprintFallback(input);
   }
 
   try {
     const prompt = buildBlueprintPlannerPrompt(input);
-    const res = await generateObject({
-      model: input.model,
-      schema: documentBlueprintSchema,
-      system: BLUEPRINT_PLANNER_SYSTEM_PROMPT,
-      prompt,
-      abortSignal: input.signal,
-    });
+    const { res, activeModel } = await runWithModelFailover(
+      candidateModels,
+      async (candidateModel, attempt, failoverReason) => {
+        const traceMeta = {
+          role: "notes_planner" as const,
+          slug: getModelSlug(candidateModel),
+          attempt,
+          ...(failoverReason ? { failoverReason } : {}),
+        };
+        const response = await traceLlmCall(
+          traceMeta,
+          () =>
+            generateObject({
+              model: candidateModel,
+              schema: documentBlueprintSchema,
+              system: BLUEPRINT_PLANNER_SYSTEM_PROMPT,
+              prompt,
+              abortSignal: input.signal,
+              maxRetries: 0,
+              experimental_telemetry: buildAiTelemetry(traceMeta),
+            }),
+          (result) => extractCompilerUsageFields(result, candidateModel),
+        );
+        if (!response?.object) {
+          throw new Error("Empty DocumentBlueprint response from generateObject");
+        }
+        return { res: response, activeModel: candidateModel };
+      },
+      { signal: input.signal },
+    );
 
-    if (input.onUsage) {
-      const usage = (res as any)?.usage;
-      const totalTokens =
-        typeof usage?.totalTokens === "number"
-          ? usage.totalTokens
-          : (typeof usage?.inputTokens === "number" ? usage.inputTokens : 0) +
-            (typeof usage?.outputTokens === "number" ? usage.outputTokens : 0);
-      const costUsd =
-        (res as any)?.providerMetadata?.openrouter?.usage?.cost ??
-        (res as any)?.experimental_providerMetadata?.openrouter?.usage?.cost ??
-        0;
-      const servedModel = (res as any)?.response?.modelId ?? (input.model as any)?.modelId;
-      input.onUsage({
-        totalTokens: Number.isFinite(totalTokens) ? totalTokens : 0,
-        costUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : 0,
-        servedModel: typeof servedModel === "string" ? servedModel : undefined,
-      });
-    }
+    emitCompilerUsage(input.onUsage, res, activeModel);
 
     return ensureBlueprintArtifactOwnership(res.object, input);
   } catch {
@@ -612,6 +784,7 @@ export async function writeSectionDraftsParallel(input: {
   symbolBindings: SymbolBinding[];
   financialConventions?: FinancialConventionPin[];
   model?: LanguageModel;
+  fallbackModels?: LanguageModel[];
   concurrency?: number;
   signal?: AbortSignal;
   onUsage?: (info: {
@@ -627,6 +800,18 @@ export async function writeSectionDraftsParallel(input: {
   const concurrency = Math.max(1, Math.min(6, input.concurrency ?? 5));
   const sectionCount = input.blueprint.sections.length;
   const results: SectionDraft[] = new Array(sectionCount);
+  const candidateModels = collectCandidateModels(input.model, input.fallbackModels);
+  const sharedDeckPrefix = JSON.stringify({
+    fileName: input.fileName,
+    sections: input.blueprint.sections.map((section) => ({
+      letter: section.letter,
+      titleVi: section.titleVi,
+      titleEn: section.titleEn ?? null,
+      sourceSlides: section.sourceSlides,
+    })),
+    symbolBindings: input.symbolBindings,
+    financialConventions: input.financialConventions ?? [],
+  });
 
   let nextIndex = 0;
 
@@ -657,9 +842,9 @@ export async function writeSectionDraftsParallel(input: {
 
       if (input.sectionWriterFn) {
         draft = await input.sectionWriterFn(sectionPlan, index);
-      } else if (input.model) {
+      } else if (candidateModels.length > 0) {
         try {
-          const prompt = buildSectionWriterPrompt({
+          const sectionPrompt = buildSectionWriterPrompt({
             fileName: input.fileName,
             blueprint: input.blueprint,
             sectionPlan,
@@ -670,31 +855,56 @@ export async function writeSectionDraftsParallel(input: {
             financialConventions: input.financialConventions,
           });
 
-          const res = await generateObject({
-            model: input.model,
-            schema: sectionDraftSchema,
-            system: SECTION_WRITER_SYSTEM_PROMPT,
-            prompt,
-            abortSignal: input.signal,
-          });
-          if (input.onUsage) {
-            const usage = (res as any)?.usage;
-            const totalTokens =
-              typeof usage?.totalTokens === "number"
-                ? usage.totalTokens
-                : (typeof usage?.inputTokens === "number" ? usage.inputTokens : 0) +
-                  (typeof usage?.outputTokens === "number" ? usage.outputTokens : 0);
-            const costUsd =
-              (res as any)?.providerMetadata?.openrouter?.usage?.cost ??
-              (res as any)?.experimental_providerMetadata?.openrouter?.usage?.cost ??
-              0;
-            const servedModel = (res as any)?.response?.modelId ?? (input.model as any)?.modelId;
-            input.onUsage({
-              totalTokens: Number.isFinite(totalTokens) ? totalTokens : 0,
-              costUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : 0,
-              servedModel: typeof servedModel === "string" ? servedModel : undefined,
-            });
-          }
+          const { res, activeModel } = await runWithModelFailover(
+            candidateModels,
+            async (candidateModel, attempt, failoverReason) => {
+              const traceMeta = {
+                role: "notes_writer" as const,
+                slug: getModelSlug(candidateModel),
+                attempt,
+                ...(failoverReason ? { failoverReason } : {}),
+              };
+              const response = await traceLlmCall(
+                traceMeta,
+                () =>
+                  generateObject({
+                    model: candidateModel,
+                    schema: sectionDraftSchema,
+                    messages: [
+                      {
+                        role: "system",
+                        content: SECTION_WRITER_SYSTEM_PROMPT,
+                        providerOptions: EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+                      },
+                      {
+                        role: "user",
+                        content: [
+                          {
+                            type: "text",
+                            text: sharedDeckPrefix,
+                            providerOptions: EPHEMERAL_CACHE_PROVIDER_OPTIONS,
+                          },
+                          {
+                            type: "text",
+                            text: sectionPrompt,
+                          },
+                        ],
+                      },
+                    ],
+                    abortSignal: input.signal,
+                    maxRetries: 0,
+                    experimental_telemetry: buildAiTelemetry(traceMeta),
+                  }),
+                (result) => extractCompilerUsageFields(result, candidateModel),
+              );
+              if (!response?.object) {
+                throw new Error("Empty SectionDraft response from generateObject");
+              }
+              return { res: response, activeModel: candidateModel };
+            },
+            { signal: input.signal },
+          );
+          emitCompilerUsage(input.onUsage, res, activeModel);
           draft = res.object;
         } catch {
           draft = buildDeterministicSectionDraft(

@@ -46,7 +46,10 @@ import { IngestionError } from "@/lib/ingestion/errors";
 import { OMITTED_BY_RULE_REASON_REGEX } from "@/lib/notes/deterministic-verifiers";
 import {
   ALLOWED_NOTES_SLUGS,
+  DEFAULT_NOTES_GENERATOR_SLUG,
+  NOTES_MAX_ESCALATION_ATTEMPTS,
   assertPromptTokenCliff,
+  estimateModelCostUsd,
   extractOpenRouterProvenance,
   getGenerationModel,
   getNoteSummarizerModel,
@@ -54,6 +57,16 @@ import {
   getOpenRouterApiKey,
   getVerifierModel,
 } from "./provider";
+import {
+  DEFAULT_REQUEST_DEADLINE_MS,
+  MIN_FALLBACK_REMAINING_MS,
+  RequestDeadlineBudget,
+  withSameSlugRetry,
+  isSlugCircuitOpen,
+  recordSlugFailure,
+  recordSlugSuccess,
+} from "./resilience";
+import { buildAiTelemetry, traceLlmCall } from "./tracing";
 import {
   CLUTCH_NOTES_SYSTEM_PROMPT,
   buildNotesPrompt,
@@ -278,6 +291,9 @@ export interface GenerateClutchNoteOptions {
   tier?: string;
   isShortNote?: boolean;
   modelOverride?: LanguageModel;
+  extractorModel?: LanguageModel;
+  plannerModel?: LanguageModel;
+  escalationModel?: LanguageModel;
   signal?: AbortSignal;
   ommlEquations?: OmmlTranscribedEquation[];
   ocrEquations?: OcrTranscribedEquation[];
@@ -2022,6 +2038,29 @@ function applyScopedSymbolBindingsSafely(
   });
 }
 
+function resolveNotesRepairModel(
+  options: GenerateClutchNoteOptions,
+  primaryModel: LanguageModel,
+): LanguageModel | undefined {
+  if (options.repairModel) {
+    return options.repairModel;
+  }
+  if (options.repairFn || (options.maxRepairAttempts ?? 1) <= 0) {
+    return undefined;
+  }
+  const modelId = String((primaryModel as any)?.modelId ?? "").toLowerCase();
+  if (modelId.includes("claude-haiku")) {
+    return primaryModel;
+  }
+  try {
+    return getNoteSummarizerModel("pro", {
+      modelOverride: DEFAULT_NOTES_GENERATOR_SLUG,
+    });
+  } catch {
+    return primaryModel;
+  }
+}
+
 /**
  * Compiles a lecture slide deck into a structured ClutchNote and PublishedHandout
  * using the v2 Compiler Pipeline:
@@ -2046,6 +2085,12 @@ export async function compileClutchNoteV2(
     }
   }
 
+  const extractorModel = options.extractorModel ?? model;
+  const plannerModel = options.plannerModel ?? model;
+  const escalationModels = options.escalationModel ? [options.escalationModel] : [];
+  const plannerFallbackModels = escalationModels.filter((m) => m !== plannerModel);
+  const writerFallbackModels = escalationModels.filter((m) => m !== model);
+
   let accumulatedTokens = 0;
   let accumulatedCostUsd = 0;
   let lastServedModel: string | null = (model as any)?.modelId ?? null;
@@ -2054,14 +2099,30 @@ export async function compileClutchNoteV2(
     costUsd?: number;
     servedModel?: string;
   }) => {
+    if (info.servedModel) {
+      lastServedModel = info.servedModel;
+    }
     if (typeof info.totalTokens === "number" && Number.isFinite(info.totalTokens)) {
       accumulatedTokens += info.totalTokens;
     }
-    if (typeof info.costUsd === "number" && Number.isFinite(info.costUsd)) {
-      accumulatedCostUsd += info.costUsd;
-    }
-    if (info.servedModel) {
-      lastServedModel = info.servedModel;
+    if (
+      typeof info.costUsd === "number" &&
+      Number.isFinite(info.costUsd) &&
+      info.costUsd > 0
+    ) {
+      accumulatedCostUsd = Number((accumulatedCostUsd + info.costUsd).toFixed(6));
+    } else if (
+      typeof info.totalTokens === "number" &&
+      Number.isFinite(info.totalTokens) &&
+      info.totalTokens > 0
+    ) {
+      const estimated = Math.max(
+        0.000001,
+        estimateModelCostUsd(info.servedModel ?? lastServedModel, {
+          totalTokens: info.totalTokens,
+        }),
+      );
+      accumulatedCostUsd = Number((accumulatedCostUsd + estimated).toFixed(6));
     }
   };
 
@@ -2072,13 +2133,13 @@ export async function compileClutchNoteV2(
   let ledger: FormulaLedgerEntry[] = [];
   if (options.formulaLedger && options.formulaLedger.length > 0) {
     ledger = options.formulaLedger;
-  } else if (!options.skipChunkExtraction && model) {
+  } else if (!options.skipChunkExtraction && extractorModel) {
     try {
       const mergedResult = await buildMergedFormulaLedger({
         sources: options.sources,
         ommlEquations: options.ommlEquations,
         ocrEquations: options.ocrEquations,
-        model,
+        model: extractorModel,
         signal: options.signal,
       });
       ledger = mergedResult.ledger;
@@ -2131,7 +2192,8 @@ export async function compileClutchNoteV2(
     atoms: triageResult.extractedAtoms,
     focus: options.focus,
     isShortNote,
-    model,
+    model: plannerModel,
+    fallbackModels: plannerFallbackModels,
     signal: options.signal,
     onUsage: trackUsage,
   });
@@ -2159,6 +2221,7 @@ export async function compileClutchNoteV2(
     symbolBindings: adjudication.symbolBindings,
     financialConventions: extractFinancialConventions(options.sources),
     model,
+    fallbackModels: writerFallbackModels,
     signal: options.signal,
     onUsage: trackUsage,
   });
@@ -2243,9 +2306,9 @@ export async function generateClutchNote(
     let v2CostUsd = 0;
     let v2ServedModel: string | null = (model as any)?.modelId ?? null;
 
-    const compiledOutput = await compileClutchNoteV2({
+    let compiledOutput = await compileClutchNoteV2({
       ...options,
-      modelOverride: options.modelOverride ?? model,
+      modelOverride: model,
       onTelemetry: (t) => {
         v2TotalTokens += t.totalTokens || 0;
         v2CostUsd += t.costUsd || 0;
@@ -2258,45 +2321,88 @@ export async function generateClutchNote(
       try {
         resolvedVerifierModel = getVerifierModel({
           generatorSlug: (model as any)?.modelId,
-          allowSameFamily: true,
         });
       } catch {
         resolvedVerifierModel = undefined;
       }
     }
 
-    let resolvedRepairModel = options.repairModel;
-    if (!resolvedRepairModel && !options.repairFn && (options.maxRepairAttempts ?? 1) > 0) {
-      resolvedRepairModel = model ?? resolvedVerifierModel;
+    const resolvedRepairModel = resolveNotesRepairModel(options, model);
+
+    const runV2Gate = async (compiled: CompiledNoteOutput): Promise<VerificationGateResult> => {
+      const rawOmitted = (compiled.clutchNote.omitted ?? []).map((o) => ({
+        formulaId: o.formulaId,
+        reason: o.reason,
+      }));
+      return runVerificationGate({
+        sections: compiled.clutchNote.sections,
+        sources: options.sources,
+        ledger: compiled.clutchNote.formulaLedger ?? [],
+        omitted: rawOmitted,
+        blueprint: compiled.blueprint,
+        sectionDrafts: compiled.sectionDrafts,
+        acceptedFormulas: compiled.acceptedFormulas,
+        atoms: compiled.atoms,
+        symbolBindings: compiled.symbolBindings,
+        excludedCandidates: compiled.excludedCandidates,
+        options: {
+          enableVerifierLlm: options.enableVerifierLlm,
+          verifierModel: resolvedVerifierModel,
+          repairModel: resolvedRepairModel,
+          repairFn: options.repairFn,
+          skipVerifierLlm: options.skipVerifierLlm,
+          maxRepairAttempts: options.maxRepairAttempts ?? 1,
+          throwOnContradictedFormula: options.throwOnContradictedFormula ?? true,
+          signal: options.signal,
+        },
+      });
+    };
+
+    let gateResult = await runV2Gate(compiledOutput);
+
+    let escalationAttempts = 0;
+    if (
+      escalationAttempts < NOTES_MAX_ESCALATION_ATTEMPTS &&
+      (gateResult.verification.uncapturedFormulaIds?.length ?? 0) > 0 &&
+      options.escalationModel &&
+      options.escalationModel !== model
+    ) {
+      escalationAttempts += 1;
+      try {
+        let escalatedServedModel: string | null = null;
+        const escalatedCompiled = await compileClutchNoteV2({
+          ...options,
+          modelOverride: options.escalationModel,
+          extractorModel: options.extractorModel,
+          plannerModel: options.plannerModel,
+          escalationModel: undefined,
+          onTelemetry: (t) => {
+            v2TotalTokens += t.totalTokens || 0;
+            v2CostUsd += t.costUsd || 0;
+            if (t.servedModel) escalatedServedModel = t.servedModel;
+          },
+        });
+        const escalatedGate = await runV2Gate(escalatedCompiled);
+        const prevUncaptured = gateResult.verification.uncapturedFormulaIds?.length ?? 0;
+        const escalatedUncaptured =
+          escalatedGate.verification.uncapturedFormulaIds?.length ?? 0;
+        if (escalatedUncaptured < prevUncaptured) {
+          compiledOutput = escalatedCompiled;
+          gateResult = escalatedGate;
+          if (escalatedServedModel) {
+            v2ServedModel = escalatedServedModel;
+          }
+        }
+      } catch (escalationErr) {
+        if (options.signal?.aborted) {
+          throw escalationErr;
+        }
+        console.warn(
+          "[generateClutchNote] Bounded writer escalation pass failed; keeping primary compiler output:",
+          escalationErr,
+        );
+      }
     }
-
-    const rawOmitted = (compiledOutput.clutchNote.omitted ?? []).map((o) => ({
-      formulaId: o.formulaId,
-      reason: o.reason,
-    }));
-
-    const gateResult = await runVerificationGate({
-      sections: compiledOutput.clutchNote.sections,
-      sources: options.sources,
-      ledger: compiledOutput.clutchNote.formulaLedger ?? [],
-      omitted: rawOmitted,
-      blueprint: compiledOutput.blueprint,
-      sectionDrafts: compiledOutput.sectionDrafts,
-      acceptedFormulas: compiledOutput.acceptedFormulas,
-      atoms: compiledOutput.atoms,
-      symbolBindings: compiledOutput.symbolBindings,
-      excludedCandidates: compiledOutput.excludedCandidates,
-      options: {
-        enableVerifierLlm: options.enableVerifierLlm,
-        verifierModel: resolvedVerifierModel,
-        repairModel: resolvedRepairModel,
-        repairFn: options.repairFn,
-        skipVerifierLlm: options.skipVerifierLlm,
-        maxRepairAttempts: options.maxRepairAttempts ?? 1,
-        throwOnContradictedFormula: options.throwOnContradictedFormula ?? true,
-        signal: options.signal,
-      },
-    });
 
     const effectiveCompiled = gateResult.compiledOutput ?? compiledOutput;
     const finalNote: ClutchNote = {
@@ -2382,11 +2488,62 @@ export async function generateClutchNote(
   let accumulatedTokens = 0;
   let accumulatedCostUsd = 0;
   let lastServedModel: string | null = null;
+  const deadline = new RequestDeadlineBudget(DEFAULT_REQUEST_DEADLINE_MS);
+
+  const extractSynthesisUsage = (res: unknown, targetModel: LanguageModel) => {
+    const provenance = extractOpenRouterProvenance(res);
+    const rawUsage = (res as any)?.usage;
+    const inputTokens =
+      typeof rawUsage?.inputTokens === "number"
+        ? rawUsage.inputTokens
+        : typeof rawUsage?.promptTokens === "number"
+          ? rawUsage.promptTokens
+          : undefined;
+    const outputTokens =
+      typeof rawUsage?.outputTokens === "number"
+        ? rawUsage.outputTokens
+        : typeof rawUsage?.completionTokens === "number"
+          ? rawUsage.completionTokens
+          : undefined;
+    const usageTokens =
+      typeof rawUsage?.totalTokens === "number"
+        ? rawUsage.totalTokens
+        : (inputTokens ?? 0) + (outputTokens ?? 0);
+    const hasTokenUsage =
+      (typeof usageTokens === "number" && usageTokens > 0) ||
+      (typeof inputTokens === "number" && inputTokens > 0) ||
+      (typeof outputTokens === "number" && outputTokens > 0);
+    const servedModel =
+      provenance.servedModel ??
+      ((targetModel as any)?.modelId ? String((targetModel as any).modelId) : null);
+    const costUsd =
+      provenance.costUsd > 0
+        ? provenance.costUsd
+        : hasTokenUsage
+          ? Math.max(
+              0.000001,
+              estimateModelCostUsd(servedModel, {
+                inputTokens,
+                outputTokens,
+                totalTokens: usageTokens,
+              }),
+            )
+          : 0;
+    return {
+      servedModel,
+      inputTokens: inputTokens ?? 0,
+      outputTokens: outputTokens ?? 0,
+      totalTokens: usageTokens,
+      costUsd: Number(costUsd.toFixed(6)),
+    };
+  };
 
   const synthesizeWithModel = async (
     targetModel: LanguageModel,
     maxOutputTokens: number,
-    timeoutMs?: number,
+    stageTimeoutMs?: number,
+    attempt = 1,
+    failoverReason?: string,
   ): Promise<NoteSection[]> => {
     // Check prompt token cliff warning for Haiku 5.5
     // Free tier users cannot proceed past 90K tokens and must upgrade to Cram Pass or Pro
@@ -2400,102 +2557,130 @@ export async function generateClutchNote(
       throwOnExceeded: !isPaidNotes,
     });
 
-    const timeoutController = timeoutMs ? new AbortController() : null;
-    const timer = timeoutController
-      ? setTimeout(
-          () =>
-            timeoutController.abort(
-              new DOMException("Note synthesis timed out", "TimeoutError"),
-            ),
-          timeoutMs,
-        )
-      : null;
-
-    const combinedSignal =
-      timeoutController && options.signal
-        ? AbortSignal.any([options.signal, timeoutController.signal])
-        : timeoutController?.signal ?? options.signal;
-
-    let resObject: any;
-    try {
-      const res = await generateObject({
-        model: targetModel,
-        schema: synthesisSchema,
-        system: CLUTCH_NOTES_SYSTEM_PROMPT,
-        prompt,
-        temperature: 0.35,
-        abortSignal: combinedSignal,
-        maxRetries: timeoutMs ? 0 : 1,
-        maxOutputTokens,
-        providerOptions: {
-          google: {
-            thinkingConfig: {
-              thinkingLevel: "low",
-            },
-          },
-          openrouter: {
-            reasoning: {
-              effort: getSafeOpenRouterReasoningEffort(targetModel),
-            },
-          },
-        },
-      });
-      resObject = res.object;
-      const provenance = extractOpenRouterProvenance(res);
-      const usageTokens =
-        (res as any)?.usage?.totalTokens ??
-        (((res as any)?.usage?.inputTokens ?? 0) + ((res as any)?.usage?.outputTokens ?? 0));
-      if (typeof usageTokens === "number" && usageTokens > 0) {
-        accumulatedTokens += usageTokens;
-      }
-      const attemptCostUsd =
-        provenance.costUsd > 0
-          ? provenance.costUsd
-          : typeof usageTokens === "number" && usageTokens > 0
-            ? Math.max(0.000001, Number(((usageTokens / 1_000_000) * 0.5).toFixed(6)))
-            : 0;
-      accumulatedCostUsd = Number((accumulatedCostUsd + attemptCostUsd).toFixed(6));
-      if (provenance.servedModel) {
-        lastServedModel = provenance.servedModel;
-      } else if ((targetModel as any)?.modelId) {
-        lastServedModel = String((targetModel as any).modelId);
-      }
-    } finally {
-      if (timer) clearTimeout(timer);
+    const effectiveTimeoutMs = stageTimeoutMs
+      ? deadline.computeAttemptTimeoutMs(stageTimeoutMs)
+      : deadline.remainingMs();
+    if (effectiveTimeoutMs <= 0) {
+      throw new DOMException("Note synthesis deadline budget exhausted", "TimeoutError");
     }
 
-    const rawSections = Array.isArray(resObject?.sections) ? resObject.sections : [];
-    const normalizedSections: SynthesisSection[] = rawSections.map(
-      normalizeToSynthesisSection,
+    const targetModelId = String(
+      (targetModel as any)?.modelId ||
+        (targetModel as any)?.id ||
+        (targetModel as any)?.provider ||
+        "unknown",
     );
 
-    const mapped = normalizedSections
-      .map((sec, idx) => mapSynthesisSection(sec, idx, ledger, adjudication.acceptedFormulas))
-      .filter(sectionHasSubstantiveContent)
-      .map((sec, idx) => {
-        const seqLetter = String.fromCharCode(65 + idx);
-        const stripped = sec.titleVi.replace(/^[A-Z0-9]+\.\s*/i, "");
-        return {
-          ...sec,
-          id: `sec-${seqLetter.toLowerCase()}-${idx + 1}`,
-          letter: seqLetter,
-          titleVi: `${seqLetter}. ${stripped}`,
-        };
-      });
+    const timeoutController = new AbortController();
+    const timer = setTimeout(
+      () =>
+        timeoutController.abort(
+          new DOMException("Note synthesis timed out", "TimeoutError"),
+        ),
+      effectiveTimeoutMs,
+    );
 
-    if (mapped.length === 0) {
-      throw new IngestionError(
-        "INVALID_AI_OUTPUT",
-        "The AI returned section headers without distilled body content. Retrying synthesis.",
-        502,
+    const combinedSignal = options.signal
+      ? AbortSignal.any([options.signal, timeoutController.signal])
+      : timeoutController.signal;
+
+    let resObject: any;
+    const synthesisTraceMeta = {
+      role: "notes_synthesis" as const,
+      slug: targetModelId,
+      attempt,
+      ...(failoverReason ? { failoverReason } : {}),
+      tier: summarizerTier,
+    };
+    try {
+      const res = await withSameSlugRetry(
+        () =>
+          traceLlmCall(
+            synthesisTraceMeta,
+            () =>
+              generateObject({
+                model: targetModel,
+                schema: synthesisSchema,
+                system: CLUTCH_NOTES_SYSTEM_PROMPT,
+                prompt,
+                temperature: 0.35,
+                abortSignal: combinedSignal,
+                maxRetries: 0,
+                maxOutputTokens,
+                experimental_telemetry: buildAiTelemetry(synthesisTraceMeta),
+                providerOptions: {
+                  google: {
+                    thinkingConfig: {
+                      thinkingLevel: "low",
+                    },
+                  },
+                  openrouter: {
+                    reasoning: {
+                      effort: getSafeOpenRouterReasoningEffort(targetModel),
+                    },
+                  },
+                },
+              }),
+            (result) => extractSynthesisUsage(result, targetModel),
+          ),
+        {
+          maxRetries: 1,
+          signal: combinedSignal,
+          deadline,
+          slug: targetModelId,
+        },
       );
-    }
+      resObject = res.object;
+      const extracted = extractSynthesisUsage(res, targetModel);
+      if (extracted.totalTokens > 0) {
+        accumulatedTokens += extracted.totalTokens;
+      }
+      accumulatedCostUsd = Number((accumulatedCostUsd + extracted.costUsd).toFixed(6));
+      if (extracted.servedModel) {
+        lastServedModel = extracted.servedModel;
+      }
 
-    lastMeta = resObject;
-    return mapped;
+      const rawSections = Array.isArray(resObject?.sections) ? resObject.sections : [];
+      const normalizedSections: SynthesisSection[] = rawSections.map(
+        normalizeToSynthesisSection,
+      );
+
+      const mapped = normalizedSections
+        .map((sec, idx) => mapSynthesisSection(sec, idx, ledger, adjudication.acceptedFormulas))
+        .filter(sectionHasSubstantiveContent)
+        .map((sec, idx) => {
+          const seqLetter = String.fromCharCode(65 + idx);
+          const stripped = sec.titleVi.replace(/^[A-Z0-9]+\.\s*/i, "");
+          return {
+            ...sec,
+            id: `sec-${seqLetter.toLowerCase()}-${idx + 1}`,
+            letter: seqLetter,
+            titleVi: `${seqLetter}. ${stripped}`,
+          };
+        });
+
+      if (mapped.length === 0) {
+        throw new IngestionError(
+          "INVALID_AI_OUTPUT",
+          "The AI returned section headers without distilled body content. Retrying synthesis.",
+          502,
+        );
+      }
+
+      await recordSlugSuccess(targetModelId);
+      lastMeta = resObject;
+      return mapped;
+    } catch (err) {
+      if (!options.signal?.aborted) {
+        await recordSlugFailure(targetModelId, err);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
-  let populatedSections: NoteSection[];
+  let populatedSections: NoteSection[] | null = null;
   const primaryModelId = String(
     (model as any)?.modelId ?? (model as any)?.id ?? "",
   ).toLowerCase();
@@ -2505,38 +2690,84 @@ export async function generateClutchNote(
       : [];
   const hasDistinctFallback = allowedFallbacks.length > 0;
 
-  try {
-    populatedSections = await synthesizeWithModel(
+  const rawCandidates = [
+    {
       model,
-      primaryMaxTokens,
-      hasDistinctFallback ? 180_000 : 240_000,
-    );
-  } catch (primaryErr) {
-    let lastErr: unknown = primaryErr;
-    let recoveredSections: NoteSection[] | null = null;
+      maxOutputTokens: primaryMaxTokens,
+      timeoutMs: hasDistinctFallback ? 180_000 : 240_000,
+    },
+    ...allowedFallbacks.map((fb) => ({
+      model: fb,
+      maxOutputTokens: 32_768,
+      timeoutMs: 180_000,
+    })),
+  ];
 
-    for (const fallbackModel of allowedFallbacks) {
-      const fbId = String((fallbackModel as any)?.modelId ?? "fallback");
-      console.warn(
-        `[generateClutchNote] Primary model (${primaryModelId || "unknown"}) failed; failing over to allowed Notes model (${fbId})...`,
-        lastErr,
-      );
-      try {
-        recoveredSections = await synthesizeWithModel(
-          fallbackModel,
-          32_768,
-          180_000,
+  const closedCandidates: typeof rawCandidates = [];
+  for (const candidate of rawCandidates) {
+    const slug = String(
+      (candidate.model as any)?.modelId ||
+        (candidate.model as any)?.id ||
+        (candidate.model as any)?.provider ||
+        "unknown",
+    );
+    if (!(await isSlugCircuitOpen(slug))) {
+      closedCandidates.push(candidate);
+    }
+  }
+  const candidateList =
+    closedCandidates.length > 0 ? closedCandidates : rawCandidates;
+
+  let lastErr: unknown;
+  for (let i = 0; i < candidateList.length; i += 1) {
+    const candidate = candidateList[i];
+    const candidateSlug = String(
+      (candidate.model as any)?.modelId ||
+        (candidate.model as any)?.id ||
+        (candidate.model as any)?.provider ||
+        "unknown",
+    );
+    if (i > 0) {
+      if (!deadline.hasTimeForFallback(MIN_FALLBACK_REMAINING_MS)) {
+        console.warn(
+          `[generateClutchNote] Insufficient deadline budget remaining (${deadline.remainingMs()}ms) to attempt fallback (${candidateSlug}); stopping failover.`,
         );
         break;
-      } catch (fbErr) {
-        lastErr = fbErr;
+      }
+      console.warn(
+        `[generateClutchNote] Primary/previous model failed; failing over to allowed Notes model (${candidateSlug})...`,
+        lastErr,
+      );
+    }
+    try {
+      const failoverReason =
+        i > 0 && lastErr && typeof lastErr === "object"
+          ? String(
+              (lastErr as { code?: unknown; name?: unknown }).code ||
+                (lastErr as { code?: unknown; name?: unknown }).name ||
+                "PRIMARY_FAILED",
+            )
+          : i > 0
+            ? "PRIMARY_FAILED"
+            : undefined;
+      populatedSections = await synthesizeWithModel(
+        candidate.model,
+        candidate.maxOutputTokens,
+        candidate.timeoutMs,
+        i + 1,
+        failoverReason,
+      );
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (options.signal?.aborted) {
+        break;
       }
     }
+  }
 
-    if (!recoveredSections) {
-      throw lastErr;
-    }
-    populatedSections = recoveredSections;
+  if (!populatedSections) {
+    throw lastErr;
   }
 
   const meta = lastMeta!;
@@ -2578,7 +2809,6 @@ export async function generateClutchNote(
     try {
       resolvedVerifierModel = getVerifierModel({
         generatorSlug: (model as any)?.modelId,
-        allowSameFamily: true,
       });
     } catch (err) {
       console.warn("[generateClutchNote] Default verifierModel resolution failed:", err);
@@ -2586,10 +2816,7 @@ export async function generateClutchNote(
     }
   }
 
-  let resolvedRepairModel = options.repairModel;
-  if (!resolvedRepairModel && !options.repairFn && (options.maxRepairAttempts ?? 1) > 0) {
-    resolvedRepairModel = model ?? resolvedVerifierModel;
-  }
+  const resolvedRepairModel = resolveNotesRepairModel(options, model);
 
   const gateResult = await runVerificationGate({
     sections: sectionsWithSymbols,
