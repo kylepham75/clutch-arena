@@ -110,7 +110,7 @@ export const TIER_LIMITS: Record<
   contender: {
     tier: "contender",
     maxFilesPerUpload: 1,
-    maxQuestionsPerRun: 5,
+    maxQuestionsPerRun: 15,
     canUseConceptRemix: false,
     canDebriefWithCoach: true,
     canExportCheatSheet: false,
@@ -438,7 +438,7 @@ export const PRICING_PLANS: PlanPricing[] = [
     priceUsdFormatted: "$0",
     featuresEn: [
       "Unified starter AI quota (resets automatically every 3 days; 0% on shared cache)",
-      "Standard AI Decks (5 questions/pack), concise 1-section Clutch Notes & AI Coach inside quota",
+      "Standard AI Decks (5, 10 or 15 questions/pack), concise 1-section Clutch Notes & AI Coach inside quota",
       "1 free regeneration per unlocked deck",
       "Cross-family blind AI verification ON",
       "Unlimited joining of friend /arena rooms (100% free)",
@@ -446,7 +446,7 @@ export const PRICING_PLANS: PlanPricing[] = [
     ],
     featuresVi: [
       "Hạn mức AI khởi đầu dùng chung (tự làm mới mỗi 3 ngày; 0% với kho đề chung)",
-      "Bộ đề AI chuẩn (5 câu/bộ), tóm tắt Clutch Notes 1 phần & Gia sư AI trong hạn mức",
+      "Bộ đề AI chuẩn (5, 10 hoặc 15 câu/bộ), tóm tắt Clutch Notes 1 phần & Gia sư AI trong hạn mức",
       "1 lần tạo lại miễn phí cho mỗi bộ đề đã mở",
       "Hệ thống kiểm định chéo AI độc lập bật 100%",
       "Tham gia phòng đấu /arena của bạn bè không giới hạn (100% miễn phí)",

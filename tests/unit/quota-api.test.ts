@@ -126,7 +126,7 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
         limits: {
           canUseNotes: false,
           canExportPdf: false,
-          maxQuestionsPerRun: 5,
+          maxQuestionsPerRun: 15,
           maxFilesPerUpload: 1,
           freeRegenerationsPerDeck: 0,
         },

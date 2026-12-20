@@ -901,7 +901,7 @@ describe("Import Collision Prevention and Silent Overwrite Protection (NV-03)", 
   });
 });
 
-describe("Stage 2.2 #pack= 5-Question Free Preview Gate & Paid Full Deck Preservation", () => {
+describe("Stage 2.2 #pack= Free Preview Gate (15 questions) & Paid Full Deck Preservation", () => {
   const tenQuestionPack: StudyPack = {
     id: "pack-10q-preview",
     title: "10-Question Biology Preview Deck",
@@ -938,8 +938,8 @@ describe("Stage 2.2 #pack= 5-Question Free Preview Gate & Paid Full Deck Preserv
     ),
   };
 
-  it("asserts FREE_SHARED_PACK_PREVIEW_LIMIT equals 5", () => {
-    expect(FREE_SHARED_PACK_PREVIEW_LIMIT).toBe(5);
+  it("asserts FREE_SHARED_PACK_PREVIEW_LIMIT equals 15", () => {
+    expect(FREE_SHARED_PACK_PREVIEW_LIMIT).toBe(15);
   });
 
   it("slices pack to first 5 questions and filters metadata keys without mutating original pack for contender tier", () => {
@@ -966,8 +966,8 @@ describe("Stage 2.2 #pack= 5-Question Free Preview Gate & Paid Full Deck Preserv
     ]);
   });
 
-  it("slices pack to default 5 questions for unauthenticated / free default call", () => {
-    const preview = slicePackForPreview(tenQuestionPack);
+  it("slices pack to an explicit 5-question limit", () => {
+    const preview = slicePackForPreview(tenQuestionPack, 5);
 
     expect(preview.questions).toHaveLength(5);
     expect(preview.questions.map((q) => q.id)).toEqual(["q-1", "q-2", "q-3", "q-4", "q-5"]);
@@ -1019,7 +1019,7 @@ describe("Stage 2.2 #pack= 5-Question Free Preview Gate & Paid Full Deck Preserv
     expect(token.length).toBeGreaterThan(0);
 
     // Contender preview gate: exactly 5 questions and 5 metadata keys with valid Base64url decoding
-    const contenderDecoded = await decodeSharedPack(token, { recipientTier: "contender" });
+    const contenderDecoded = await decodeSharedPack(token, { recipientTier: "contender", previewLimit: 5 });
     expect(contenderDecoded.questions).toHaveLength(5);
     expect(contenderDecoded.questions.map((q) => q.id)).toEqual([
       "q-1",

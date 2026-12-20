@@ -1101,7 +1101,7 @@ export function SoloEngine({
                     {sharedImportBanner.previewSliced && (sharedImportBanner.lockedQuestionCount ?? 0) > 0 && (
                       <div className="mt-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-amber-900 dark:text-amber-200">
                         <p className="font-medium text-amber-950 dark:text-amber-100">
-                          {`Free Preview: Showing first 5 of ${sharedImportBanner.totalSharedQuestions} questions (+${sharedImportBanner.lockedQuestionCount} locked). Live /arena rooms remain 100% free.`}
+                          {`Free Preview: Showing first ${FREE_SHARED_PACK_PREVIEW_LIMIT} of ${sharedImportBanner.totalSharedQuestions} questions (+${sharedImportBanner.lockedQuestionCount} locked). Live /arena rooms remain 100% free.`}
                         </p>
                         <div className="mt-2">
                           <Button

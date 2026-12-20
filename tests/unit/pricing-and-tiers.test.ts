@@ -165,7 +165,7 @@ describe("PPP Tier Architecture & Limits", () => {
     expect(contender.pricing.ROW.formatted).toBe("$0");
     expect(contender.priceVndFormatted).toBe("0đ");
     expect(contender.priceUsdFormatted).toBe("$0");
-    expect(TIER_LIMITS.contender.maxQuestionsPerRun).toBe(5);
+    expect(TIER_LIMITS.contender.maxQuestionsPerRun).toBe(15);
     expect(TIER_LIMITS.contender.maxFilesPerUpload).toBe(1);
     expect(TIER_LIMITS.contender.freeRegenerationsPerDeck).toBe(1);
     expect(TIER_LIMITS.contender.canUseConceptRemix).toBe(false);
