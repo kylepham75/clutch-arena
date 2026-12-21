@@ -334,6 +334,12 @@ async function runLiveEvaluation(
       const evalResult = evaluateQuizGoldenDeck(deck, {
         deliveredCount: result.pack.questions.length,
         requestedCount: deck.questionCount,
+        generatedCount: result.evalMetrics?.generatedCount,
+        droppedCount: result.evalMetrics?.droppedCount,
+        verifierEvaluatedCount: result.evalMetrics?.verifierEvaluatedCount,
+        verifierDisagreementCount: result.evalMetrics?.verifierDisagreementCount,
+        financeSolverEvaluatedCount: result.evalMetrics?.financeSolverEvaluatedCount,
+        financeSolverMismatchCount: result.evalMetrics?.financeSolverMismatchCount,
         costUsd: result.costUsd ?? 0,
         latencyMs,
         servedGeneratorModel: result.servedModel ?? null,

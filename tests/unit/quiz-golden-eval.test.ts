@@ -150,6 +150,21 @@ describe("evaluateQuizGoldenDeck", () => {
       result.violations.some((v) => /finance solver mismatch rate/i.test(v)),
     ).toBe(true);
   });
+
+  it("fails when expectsFinanceSolver is true but financeSolverEvaluatedCount is 0", () => {
+    const deck = findDeck("quiz-quant-npv-capm");
+    const result = evaluateQuizGoldenDeck(deck, {
+      deliveredCount: 5,
+      requestedCount: 5,
+      costUsd: 0.014,
+      latencyMs: 2100,
+    });
+
+    expect(result.passed).toBe(false);
+    expect(
+      result.violations.some((v) => /financeSolverEvaluatedCount was 0/i.test(v)),
+    ).toBe(true);
+  });
 });
 
 describe("evaluateQuizGoldenSuite", () => {

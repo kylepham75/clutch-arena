@@ -313,6 +313,8 @@ export interface GenerateClutchNoteOptions {
   useCompilerV2?: boolean;
   onCompiledHandout?: (output: CompiledNoteOutput) => void;
   onTelemetry?: (telemetry: {
+    inputTokens?: number;
+    outputTokens?: number;
     totalTokens: number;
     costUsd: number;
     servedModel?: string | null;
@@ -2091,16 +2093,27 @@ export async function compileClutchNoteV2(
   const plannerFallbackModels = escalationModels.filter((m) => m !== plannerModel);
   const writerFallbackModels = escalationModels.filter((m) => m !== model);
 
+  const deadline = new RequestDeadlineBudget(DEFAULT_REQUEST_DEADLINE_MS);
+  let accumulatedInputTokens = 0;
+  let accumulatedOutputTokens = 0;
   let accumulatedTokens = 0;
   let accumulatedCostUsd = 0;
   let lastServedModel: string | null = (model as any)?.modelId ?? null;
   const trackUsage = (info: {
+    inputTokens?: number;
+    outputTokens?: number;
     totalTokens?: number;
     costUsd?: number;
-    servedModel?: string;
+    servedModel?: string | null;
   }) => {
     if (info.servedModel) {
       lastServedModel = info.servedModel;
+    }
+    if (typeof info.inputTokens === "number" && Number.isFinite(info.inputTokens)) {
+      accumulatedInputTokens += info.inputTokens;
+    }
+    if (typeof info.outputTokens === "number" && Number.isFinite(info.outputTokens)) {
+      accumulatedOutputTokens += info.outputTokens;
     }
     if (typeof info.totalTokens === "number" && Number.isFinite(info.totalTokens)) {
       accumulatedTokens += info.totalTokens;
@@ -2119,6 +2132,8 @@ export async function compileClutchNoteV2(
       const estimated = Math.max(
         0.000001,
         estimateModelCostUsd(info.servedModel ?? lastServedModel, {
+          inputTokens: info.inputTokens,
+          outputTokens: info.outputTokens,
           totalTokens: info.totalTokens,
         }),
       );
@@ -2141,6 +2156,8 @@ export async function compileClutchNoteV2(
         ocrEquations: options.ocrEquations,
         model: extractorModel,
         signal: options.signal,
+        deadline,
+        onUsage: trackUsage,
       });
       ledger = mergedResult.ledger;
     } catch (err) {
@@ -2195,6 +2212,7 @@ export async function compileClutchNoteV2(
     model: plannerModel,
     fallbackModels: plannerFallbackModels,
     signal: options.signal,
+    deadline,
     onUsage: trackUsage,
   });
 
@@ -2223,6 +2241,7 @@ export async function compileClutchNoteV2(
     model,
     fallbackModels: writerFallbackModels,
     signal: options.signal,
+    deadline,
     onUsage: trackUsage,
   });
 
@@ -2241,6 +2260,8 @@ export async function compileClutchNoteV2(
 
   if (options.onTelemetry) {
     options.onTelemetry({
+      inputTokens: accumulatedInputTokens,
+      outputTokens: accumulatedOutputTokens,
       totalTokens: accumulatedTokens,
       costUsd: accumulatedCostUsd,
       servedModel: lastServedModel,
@@ -2302,18 +2323,30 @@ export async function generateClutchNote(
 
   // v2 Compiler Pipeline delegation (runs before legacy triage/ledger to avoid redundant work)
   if (options.useCompilerV2) {
+    let v2InputTokens = 0;
+    let v2OutputTokens = 0;
     let v2TotalTokens = 0;
     let v2CostUsd = 0;
     let v2ServedModel: string | null = (model as any)?.modelId ?? null;
+    const v2Deadline = new RequestDeadlineBudget(DEFAULT_REQUEST_DEADLINE_MS);
+    const trackV2Usage = (t: {
+      inputTokens?: number;
+      outputTokens?: number;
+      totalTokens?: number;
+      costUsd?: number;
+      servedModel?: string | null;
+    }) => {
+      v2InputTokens += t.inputTokens || 0;
+      v2OutputTokens += t.outputTokens || 0;
+      v2TotalTokens += t.totalTokens || 0;
+      v2CostUsd = Number((v2CostUsd + (t.costUsd || 0)).toFixed(6));
+      if (t.servedModel) v2ServedModel = t.servedModel;
+    };
 
     let compiledOutput = await compileClutchNoteV2({
       ...options,
       modelOverride: model,
-      onTelemetry: (t) => {
-        v2TotalTokens += t.totalTokens || 0;
-        v2CostUsd += t.costUsd || 0;
-        if (t.servedModel) v2ServedModel = t.servedModel;
-      },
+      onTelemetry: trackV2Usage,
     });
 
     let resolvedVerifierModel = options.verifierModel;
@@ -2354,6 +2387,8 @@ export async function generateClutchNote(
           maxRepairAttempts: options.maxRepairAttempts ?? 1,
           throwOnContradictedFormula: options.throwOnContradictedFormula ?? true,
           signal: options.signal,
+          deadline: v2Deadline,
+          onUsage: trackV2Usage,
         },
       });
     };
@@ -2377,8 +2412,10 @@ export async function generateClutchNote(
           plannerModel: options.plannerModel,
           escalationModel: undefined,
           onTelemetry: (t) => {
+            v2InputTokens += t.inputTokens || 0;
+            v2OutputTokens += t.outputTokens || 0;
             v2TotalTokens += t.totalTokens || 0;
-            v2CostUsd += t.costUsd || 0;
+            v2CostUsd = Number((v2CostUsd + (t.costUsd || 0)).toFixed(6));
             if (t.servedModel) escalatedServedModel = t.servedModel;
           },
         });
@@ -2416,6 +2453,8 @@ export async function generateClutchNote(
 
     if (options.onTelemetry) {
       options.onTelemetry({
+        inputTokens: v2InputTokens,
+        outputTokens: v2OutputTokens,
         totalTokens: v2TotalTokens,
         costUsd: v2CostUsd,
         servedModel: v2ServedModel,
@@ -2429,6 +2468,26 @@ export async function generateClutchNote(
   const triageResult = triageSlideDeck(options.sources);
 
   // Step 2: Obtain ledger and extractedClaims, and adjudicate formula candidates
+  const deadline = new RequestDeadlineBudget(DEFAULT_REQUEST_DEADLINE_MS);
+  let accumulatedInputTokens = 0;
+  let accumulatedOutputTokens = 0;
+  let accumulatedTokens = 0;
+  let accumulatedCostUsd = 0;
+  let lastServedModel: string | null = null;
+  const trackLegacyUsage = (info: {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+    costUsd?: number;
+    servedModel?: string | null;
+  }) => {
+    accumulatedInputTokens += info.inputTokens || 0;
+    accumulatedOutputTokens += info.outputTokens || 0;
+    accumulatedTokens += info.totalTokens || 0;
+    accumulatedCostUsd = Number((accumulatedCostUsd + (info.costUsd || 0)).toFixed(6));
+    if (info.servedModel) lastServedModel = info.servedModel;
+  };
+
   let ledger: FormulaLedgerEntry[] = [];
   let extractedClaims: ExtractedSlideClaim[] = [];
 
@@ -2443,6 +2502,8 @@ export async function generateClutchNote(
         ocrEquations: options.ocrEquations,
         model: options.skipChunkExtraction ? undefined : model,
         signal: options.signal,
+        deadline,
+        onUsage: trackLegacyUsage,
       });
       ledger = mergedResult.ledger;
       extractedClaims = mergedResult.claims;
@@ -2485,10 +2546,6 @@ export async function generateClutchNote(
   const primaryMaxTokens = 32_768;
 
   let lastMeta: any = null;
-  let accumulatedTokens = 0;
-  let accumulatedCostUsd = 0;
-  let lastServedModel: string | null = null;
-  const deadline = new RequestDeadlineBudget(DEFAULT_REQUEST_DEADLINE_MS);
 
   const extractSynthesisUsage = (res: unknown, targetModel: LanguageModel) => {
     const provenance = extractOpenRouterProvenance(res);
@@ -2632,6 +2689,12 @@ export async function generateClutchNote(
       );
       resObject = res.object;
       const extracted = extractSynthesisUsage(res, targetModel);
+      if (extracted.inputTokens > 0) {
+        accumulatedInputTokens += extracted.inputTokens;
+      }
+      if (extracted.outputTokens > 0) {
+        accumulatedOutputTokens += extracted.outputTokens;
+      }
       if (extracted.totalTokens > 0) {
         accumulatedTokens += extracted.totalTokens;
       }
@@ -2832,6 +2895,8 @@ export async function generateClutchNote(
       maxRepairAttempts: options.maxRepairAttempts ?? 1,
       throwOnContradictedFormula: options.throwOnContradictedFormula ?? true,
       signal: options.signal,
+      deadline,
+      onUsage: trackLegacyUsage,
     },
   });
 
@@ -2922,6 +2987,8 @@ export async function generateClutchNote(
 
   if (options.onTelemetry) {
     options.onTelemetry({
+      inputTokens: accumulatedInputTokens,
+      outputTokens: accumulatedOutputTokens,
       totalTokens: accumulatedTokens,
       costUsd: accumulatedCostUsd,
       servedModel: lastServedModel,

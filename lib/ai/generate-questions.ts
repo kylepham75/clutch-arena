@@ -497,7 +497,9 @@ export function validateGeneratedStudy(
     throw new IngestionError(
       "NO_SUPPORTED_QUESTIONS",
       options.mode === "exact"
-        ? "Tài liệu này là slide bài giảng, không có sẵn câu hỏi trắc nghiệm nguyên văn (A, B, C, D). Vui lòng chọn phong cách 'Biến thể khái niệm' để AI tạo câu hỏi từ slide."
+        ? options.language === "vi"
+          ? "Tài liệu này là slide bài giảng, không có sẵn câu hỏi trắc nghiệm nguyên văn (A, B, C, D). Vui lòng chọn phong cách 'Biến thể khái niệm' để AI tạo câu hỏi từ slide."
+          : "This document appears to be lecture slides without verbatim multiple-choice questions (A, B, C, D). Please switch to 'Concept variants' mode to generate questions from the slides."
         : "The source could not support questions with these settings. Try a broader focus, concept variants, or a different document.",
       422,
     );
@@ -911,7 +913,9 @@ export function validateGeneratedStudy(
       droppedByQualityGate > 0
         ? "All candidate questions were filtered by vision confidence or psychometric quality gates."
         : options.mode === "exact"
-          ? "Tài liệu này là slide bài giảng, không có sẵn câu hỏi trắc nghiệm nguyên văn (A, B, C, D). Vui lòng chọn phong cách 'Biến thể khái niệm' để AI tạo câu hỏi từ slide."
+          ? options.language === "vi"
+            ? "Tài liệu này là slide bài giảng, không có sẵn câu hỏi trắc nghiệm nguyên văn (A, B, C, D). Vui lòng chọn phong cách 'Biến thể khái niệm' để AI tạo câu hỏi từ slide."
+            : "This document appears to be lecture slides without verbatim multiple-choice questions (A, B, C, D). Please switch to 'Concept variants' mode to generate questions from the slides."
           : "The source could not support questions with these settings. Try a broader focus, concept variants, or a different document.",
       422,
     );
@@ -2312,6 +2316,7 @@ export async function generateQuestions(
     assertPromptTokenCliff(batchPrompt, (resolvedModel as any)?.modelId, {
       tier: effectiveOptions.tier,
       throwOnExceeded: !isPaidGeneration,
+      language: effectiveOptions.language,
     });
 
     // Build ordered list of candidate models (OpenRouter-only when configured; direct fallbacks only in non-prod without OpenRouter)
@@ -2592,6 +2597,11 @@ export async function generateQuestions(
     let verifierTotalTokens = 0;
     let verifierCostUsd = 0;
     let servedVerifierModel: string | undefined = undefined;
+    const generatedCount = rawObject.questions.length;
+    let verifierEvaluatedCount = 0;
+    let verifierDisagreementCount = 0;
+    let financeSolverEvaluatedCount = 0;
+    let financeSolverMismatchCount = 0;
 
     if (shouldRunBlindVerifier && rawObject.questions.length > 0) {
       const annotationByQId = new Map(
@@ -2604,6 +2614,12 @@ export async function generateQuestions(
       // Apply deterministic finance solver before blind verification so solver-computed items have exact keys
       let preSolvedQuestions: typeof rawObject.questions = [];
       for (const q of rawObject.questions) {
+        const hasFinanceSpec = Boolean(
+          q.financeSpec || q.conceptVariant.financeSpec,
+        );
+        if (hasFinanceSpec) {
+          financeSolverEvaluatedCount += 1;
+        }
         try {
           const solvedBase = q.financeSpec
             ? applyFinanceSolverToItem(q, q.financeSpec)
@@ -2619,6 +2635,9 @@ export async function generateQuestions(
             conceptVariant: solvedVariant,
           });
         } catch {
+          if (hasFinanceSpec) {
+            financeSolverMismatchCount += 1;
+          }
           // Drop defective financeSpec item so blind verification can proceed with valid items
         }
       }
@@ -2684,6 +2703,10 @@ export async function generateQuestions(
       if (verifyRes) {
         verifierCostUsd = verifyRes.costUsd || 0;
         servedVerifierModel = verifyRes.servedVerifierModel || undefined;
+        if (!verifyRes.skipped) {
+          verifierEvaluatedCount = verifiableItems.length;
+          verifierDisagreementCount = verifyRes.droppedIds.length;
+        }
       }
 
       if (typeof verifyRes.usage.inputTokens === "number") {
@@ -2714,7 +2737,9 @@ export async function generateQuestions(
     });
     if (fellBackToVariants) {
       validated.warnings.push(
-        "Tài liệu không có sẵn câu hỏi trắc nghiệm nguyên văn; hệ thống đã tự động chuyển sang chế độ Biến thể khái niệm để tạo câu hỏi cho bạn.",
+        options.language === "vi"
+          ? "Tài liệu không có sẵn câu hỏi trắc nghiệm nguyên văn; hệ thống đã tự động chuyển sang chế độ Biến thể khái niệm để tạo câu hỏi cho bạn."
+          : "No verbatim multiple-choice questions were found in this document; automatically switched to Concept variants mode to generate questions.",
       );
     }
     if (
@@ -2812,6 +2837,15 @@ export async function generateQuestions(
       `[AI Pipeline] Returned models: generator=${servedGeneratorModel}, verifier=${servedVerifierModel || "none"}${servedDistillerModel ? `, distiller=${servedDistillerModel}` : ""}. Pipeline version: ${pipelineVersion}. Total cost USD: $${totalCostUsd.toFixed(6)}`,
     );
 
+    const evalMetrics = {
+      generatedCount,
+      droppedCount: Math.max(0, generatedCount - validated.pack.questions.length),
+      verifierEvaluatedCount,
+      verifierDisagreementCount,
+      financeSolverEvaluatedCount,
+      financeSolverMismatchCount,
+    };
+
     return {
       ...validated,
       usage: {
@@ -2831,6 +2865,7 @@ export async function generateQuestions(
       pipelineVersion,
       servedModel: servedGeneratorModel,
       costUsd: totalCostUsd,
+      evalMetrics,
     };
   } catch (error: any) {
     signal.throwIfAborted();

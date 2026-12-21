@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { parseDocument } from "@/lib/ingestion/parse-document";
 import { parseTxt } from "@/lib/ingestion/parse-txt";
 import {

@@ -3,11 +3,32 @@ vi.mock("server-only", () => ({}));
 import * as Sentry from "@sentry/nextjs";
 import type { LanguageModel } from "ai";
 
-const { openRouterModelOverride } = vi.hoisted(() => ({
+const { openRouterModelOverride, aiMockHooks } = vi.hoisted(() => ({
   openRouterModelOverride: {
     current: null as ((slug: string) => LanguageModel | null) | null,
   },
+  aiMockHooks: {
+    generateObject: null as ((...args: any[]) => any) | null,
+    generateText: null as ((...args: any[]) => any) | null,
+  },
 }));
+
+vi.mock("ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("ai")>();
+  return {
+    ...actual,
+    generateObject: vi.fn((...args: Parameters<typeof actual.generateObject>) =>
+      aiMockHooks.generateObject
+        ? aiMockHooks.generateObject(...args)
+        : actual.generateObject(...args),
+    ),
+    generateText: vi.fn((...args: Parameters<typeof actual.generateText>) =>
+      aiMockHooks.generateText
+        ? aiMockHooks.generateText(...args)
+        : actual.generateText(...args),
+    ),
+  };
+});
 
 vi.mock("@/lib/ai/provider", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/provider")>();
@@ -665,6 +686,207 @@ describe("lib/ai/tracing", () => {
       });
       expect(spans[0]?.costUsd).toBeGreaterThan(0);
       expect(spans[0]?.latencyMs).toBeGreaterThanOrEqual(0);
+    });
+  });
+
+  describe("notes_extractor, notes_critic, notes_repair & vision_ocr spans", () => {
+    beforeEach(() => {
+      startSpanMock.mockImplementation(async (_options, fn) =>
+        fn({ setAttribute: vi.fn() } as any),
+      );
+    });
+
+    it("records notes_extractor span with privacy telemetry and cost fallback", async () => {
+      clearRecentLlmSpans();
+      const goSpy = vi.fn().mockResolvedValueOnce({
+        object: { formulas: [], claims: [] },
+        usage: { inputTokens: 200, outputTokens: 100, totalTokens: 300 },
+      });
+      aiMockHooks.generateObject = goSpy;
+      try {
+        const { extractChunkedSlideInventory } = await import(
+          "@/lib/notes/formula-inventory"
+        );
+        const onUsage = vi.fn();
+        await extractChunkedSlideInventory({
+          sources: [{ id: "slide-1", label: "Slide 1", text: "P_0 = D_1 / (R - g)" }],
+          model: { modelId: "deepseek/deepseek-v4.1-flash-1214" } as any,
+          onUsage,
+        });
+
+        const spans = getRecentLlmSpans();
+        expect(spans).toHaveLength(1);
+        expect(spans[0]).toMatchObject({
+          role: "notes_extractor",
+          slug: "deepseek/deepseek-v4.1-flash-1214",
+          ok: true,
+          inputTokens: 200,
+          outputTokens: 100,
+          totalTokens: 300,
+        });
+        expect(spans[0]?.costUsd).toBeGreaterThan(0);
+        expect(onUsage).toHaveBeenCalledTimes(1);
+        const callArg = goSpy.mock.calls[0]?.[0] as {
+          maxRetries?: number;
+          experimental_telemetry?: { recordInputs: boolean; recordOutputs: boolean };
+        };
+        expect(callArg.maxRetries).toBe(0);
+        expect(callArg.experimental_telemetry?.recordInputs).toBe(false);
+        expect(callArg.experimental_telemetry?.recordOutputs).toBe(false);
+      } finally {
+        aiMockHooks.generateObject = null;
+      }
+    });
+
+    it("records notes_critic span in verifyNoteClaimsWithLlm", async () => {
+      clearRecentLlmSpans();
+      aiMockHooks.generateObject = vi.fn().mockResolvedValueOnce({
+        object: { verdicts: [] },
+        usage: { inputTokens: 150, outputTokens: 50, totalTokens: 200 },
+      });
+      try {
+        const { verifyNoteClaimsWithLlm } = await import(
+          "@/lib/notes/verifier-llm"
+        );
+        const onUsage = vi.fn();
+        await verifyNoteClaimsWithLlm({
+          sections: [
+            {
+              id: "sec-a",
+              letter: "A",
+              titleVi: "A. TEST",
+              titleEn: "A. TEST",
+              overview: "",
+              bulletPoints: ["Discount rate must exceed growth rate."],
+              formulas: [],
+              subSections: [],
+              sourceSlides: [1],
+            },
+          ],
+          sources: [{ id: "slide-1", label: "Slide 1", text: "g < R" }],
+          model: { modelId: "deepseek/deepseek-v4.1-flash-1214" } as any,
+          onUsage,
+        });
+
+        const spans = getRecentLlmSpans();
+        expect(spans).toHaveLength(1);
+        expect(spans[0]).toMatchObject({
+          role: "notes_critic",
+          slug: "deepseek/deepseek-v4.1-flash-1214",
+          ok: true,
+        });
+        expect(spans[0]?.costUsd).toBeGreaterThan(0);
+        expect(onUsage).toHaveBeenCalledTimes(1);
+      } finally {
+        aiMockHooks.generateObject = null;
+      }
+    });
+
+    it("records notes_repair span in runVerificationGate targeted repair", async () => {
+      clearRecentLlmSpans();
+      aiMockHooks.generateObject = vi.fn().mockResolvedValueOnce({
+        object: {
+          title: "TEST",
+          subject: "Finance",
+          estimatedDistilledPages: 1,
+          noiseReductionRate: 80,
+          executiveSummary: "Summary",
+          sections: [
+            {
+              letter: "A",
+              titleVi: "A. TEST",
+              overview: "",
+              bullets: [
+                { text: "P_0 = D_1 / (R - g)", slide: 1, evidence: "P_0 = D_1 / (R - g)" },
+              ],
+              formulas: [],
+              subSections: [],
+              takeaways: [],
+              sourceSlides: [1],
+            },
+          ],
+          omitted: [],
+        },
+        usage: { inputTokens: 300, outputTokens: 120, totalTokens: 420 },
+      });
+      try {
+        const { runVerificationGate } = await import(
+          "@/lib/notes/verification-gate"
+        );
+        const onUsage = vi.fn();
+        await runVerificationGate({
+          sections: [
+            {
+              id: "sec-a",
+              letter: "A",
+              titleVi: "A. TEST",
+              titleEn: "A. TEST",
+              overview: "",
+              bulletPoints: ["Bad claim."],
+              formulas: [],
+              subSections: [],
+              sourceSlides: [1],
+            },
+          ],
+          sources: [{ id: "slide-1", label: "Slide 1", text: "P_0 = D_1 / (R - g)" }],
+          ledger: [
+            {
+              id: "F1",
+              slide: 1,
+              raw: "P_0 = D_1 / (R - g)",
+              latex: "P_0 = \\frac{D_1}{R - g}",
+              origin: "text",
+              variables: [],
+              isExerciseOnly: false,
+            },
+          ],
+          options: {
+            skipVerifierLlm: true,
+            maxRepairAttempts: 1,
+            throwOnContradictedFormula: false,
+            repairModel: { modelId: "anthropic/claude-haiku-5.5" } as any,
+            onUsage,
+          },
+        });
+
+        const spans = getRecentLlmSpans();
+        expect(spans.some((s) => s.role === "notes_repair" && s.ok)).toBe(true);
+        expect(onUsage).toHaveBeenCalled();
+      } finally {
+        aiMockHooks.generateObject = null;
+      }
+    });
+
+    it("records vision_ocr span in parse-pdf defaultOpenRouterVisionTranscriber", async () => {
+      clearRecentLlmSpans();
+      vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test-key-123456");
+      aiMockHooks.generateText = vi.fn().mockResolvedValueOnce({
+        text: "P_0 = D_1 / (R - g)",
+        usage: { inputTokens: 500, outputTokens: 30, totalTokens: 530 },
+      });
+      try {
+        const { defaultOpenRouterVisionTranscriber } = await import(
+          "@/lib/ingestion/parse-pdf"
+        );
+        const ocr = await defaultOpenRouterVisionTranscriber({
+          imageBytes: new Uint8Array([1, 2, 3]),
+          mimeType: "image/png",
+          mode: "equation_crop",
+          page: 1,
+          signal: new AbortController().signal,
+        });
+        expect(ocr?.text).toBe("P_0 = D_1 / (R - g)");
+        expect(ocr?.costUsd).toBeGreaterThan(0);
+        const spans = getRecentLlmSpans();
+        expect(spans).toHaveLength(1);
+        expect(spans[0]).toMatchObject({
+          role: "vision_ocr",
+          ok: true,
+        });
+      } finally {
+        aiMockHooks.generateText = null;
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

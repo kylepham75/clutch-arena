@@ -1,3 +1,4 @@
+import "server-only";
 import { generateObject, type LanguageModel } from "ai";
 import {
   type AcceptedFormula,
@@ -39,10 +40,16 @@ import {
   ensureInlineMathDelimiters,
 } from "@/lib/math/latex";
 import {
+  estimateModelCostUsd,
+  extractOpenRouterProvenance,
+} from "@/lib/ai/provider";
+import {
   withSameSlugRetry,
   isSlugCircuitOpen,
   recordSlugFailure,
   recordSlugSuccess,
+  type RequestDeadlineBudget,
+  MIN_FALLBACK_REMAINING_MS,
 } from "./resilience";
 import { buildAiTelemetry, traceLlmCall } from "@/lib/ai/tracing";
 
@@ -407,7 +414,7 @@ function expectsAttemptArgs(
 export async function runWithModelFailover<T>(
   models: LanguageModel[],
   fn: (model: LanguageModel, attempt: number, failoverReason?: string) => Promise<T>,
-  options?: { signal?: AbortSignal; maxRetries?: number },
+  options?: { signal?: AbortSignal; maxRetries?: number; deadline?: RequestDeadlineBudget },
 ): Promise<T> {
   if (!Array.isArray(models) || models.length === 0) {
     throw new Error("runWithModelFailover requires at least one model.");
@@ -424,6 +431,9 @@ export async function runWithModelFailover<T>(
 
   let lastError: unknown;
   for (let i = 0; i < candidateList.length; i++) {
+    if (i > 0 && options?.deadline && !options.deadline.hasTimeForFallback(MIN_FALLBACK_REMAINING_MS)) {
+      break;
+    }
     const candidateModel = candidateList[i];
     const slug = getModelSlug(candidateModel);
     const attempt = i + 1;
@@ -437,6 +447,7 @@ export async function runWithModelFailover<T>(
       const result = await withSameSlugRetry(invoke, {
         maxRetries: options?.maxRetries ?? 1,
         signal: options?.signal,
+        deadline: options?.deadline,
         slug,
       });
       await recordSlugSuccess(slug);
@@ -464,6 +475,7 @@ function collectCandidateModels(
 }
 
 function extractCompilerUsageFields(res: unknown, activeModel: LanguageModel) {
+  const provenance = extractOpenRouterProvenance(res);
   const usage = (res as any)?.usage;
   const inputTokens =
     typeof usage?.inputTokens === "number"
@@ -481,26 +493,39 @@ function extractCompilerUsageFields(res: unknown, activeModel: LanguageModel) {
     typeof usage?.totalTokens === "number"
       ? usage.totalTokens
       : inputTokens + outputTokens;
+  const modelIdFromInstance =
+    typeof (activeModel as any)?.modelId === "string"
+      ? ((activeModel as any).modelId as string).trim() || null
+      : null;
+  const servedModel = provenance.servedModel ?? modelIdFromInstance;
+  const safeIn = Number.isFinite(inputTokens) ? inputTokens : 0;
+  const safeOut = Number.isFinite(outputTokens) ? outputTokens : 0;
+  const safeTotal = Number.isFinite(totalTokens) ? totalTokens : safeIn + safeOut;
+  const hasTokens = safeIn > 0 || safeOut > 0 || safeTotal > 0;
   const costUsd =
-    (res as any)?.providerMetadata?.openrouter?.usage?.cost ??
-    (res as any)?.experimental_providerMetadata?.openrouter?.usage?.cost ??
-    0;
-  const servedModel =
-    (res as any)?.response?.modelId ??
-    (res as any)?.modelId ??
-    (activeModel as any)?.modelId;
+    provenance.costUsd > 0
+      ? provenance.costUsd
+      : hasTokens
+        ? estimateModelCostUsd(servedModel, {
+            inputTokens: safeIn,
+            outputTokens: safeOut,
+            totalTokens: safeTotal,
+          })
+        : 0;
   return {
-    servedModel: typeof servedModel === "string" ? servedModel : null,
-    inputTokens: Number.isFinite(inputTokens) ? inputTokens : 0,
-    outputTokens: Number.isFinite(outputTokens) ? outputTokens : 0,
-    totalTokens: Number.isFinite(totalTokens) ? totalTokens : 0,
-    costUsd: typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : 0,
+    servedModel,
+    inputTokens: safeIn,
+    outputTokens: safeOut,
+    totalTokens: safeTotal,
+    costUsd: Number(costUsd.toFixed(6)),
   };
 }
 
 function emitCompilerUsage(
   onUsage:
     | ((info: {
+        inputTokens?: number;
+        outputTokens?: number;
         totalTokens?: number;
         costUsd?: number;
         servedModel?: string;
@@ -512,6 +537,8 @@ function emitCompilerUsage(
   if (!onUsage) return;
   const extracted = extractCompilerUsageFields(res, activeModel);
   onUsage({
+    inputTokens: extracted.inputTokens,
+    outputTokens: extracted.outputTokens,
     totalTokens: extracted.totalTokens,
     costUsd: extracted.costUsd,
     servedModel: extracted.servedModel ?? undefined,
@@ -534,7 +561,10 @@ export async function planDocumentBlueprint(input: {
   model?: LanguageModel;
   fallbackModels?: LanguageModel[];
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
   onUsage?: (info: {
+    inputTokens?: number;
+    outputTokens?: number;
     totalTokens?: number;
     costUsd?: number;
     servedModel?: string;
@@ -575,7 +605,7 @@ export async function planDocumentBlueprint(input: {
         }
         return { res: response, activeModel: candidateModel };
       },
-      { signal: input.signal },
+      { signal: input.signal, deadline: input.deadline },
     );
 
     emitCompilerUsage(input.onUsage, res, activeModel);
@@ -787,7 +817,10 @@ export async function writeSectionDraftsParallel(input: {
   fallbackModels?: LanguageModel[];
   concurrency?: number;
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
   onUsage?: (info: {
+    inputTokens?: number;
+    outputTokens?: number;
     totalTokens?: number;
     costUsd?: number;
     servedModel?: string;
@@ -892,6 +925,7 @@ export async function writeSectionDraftsParallel(input: {
                       },
                     ],
                     abortSignal: input.signal,
+                    allowSystemInMessages: true,
                     maxRetries: 0,
                     experimental_telemetry: buildAiTelemetry(traceMeta),
                   }),
@@ -902,7 +936,7 @@ export async function writeSectionDraftsParallel(input: {
               }
               return { res: response, activeModel: candidateModel };
             },
-            { signal: input.signal },
+            { signal: input.signal, deadline: input.deadline },
           );
           emitCompilerUsage(input.onUsage, res, activeModel);
           draft = res.object;

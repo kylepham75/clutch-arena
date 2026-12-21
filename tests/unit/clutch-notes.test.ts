@@ -2791,11 +2791,13 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
         { tag: "escalation", modelId: "openai/gpt-5-nano", phase: "writer" },
       ]);
       expect(compiled.placedFormulaIds).toContain("F1");
-      expect(onTelemetry).toHaveBeenCalledWith({
-        totalTokens: 400,
-        costUsd: 0.0015,
-        servedModel: "openai/gpt-5-nano",
-      });
+      expect(onTelemetry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          totalTokens: 400,
+          costUsd: 0.0015,
+          servedModel: "openai/gpt-5-nano",
+        }),
+      );
     });
 
     it("triggers bounded writer escalation (max 1) when uncapturedFormulaIds > 0 and keeps escalated note when formula capture improves", async () => {
@@ -2957,11 +2959,13 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
           "ESCALATED",
         );
         // Tokens & cost accumulated across both passes: (50 + 100) + (50 + 200) = 400 tokens
-        expect(onTelemetry).toHaveBeenCalledWith({
-          totalTokens: 400,
-          costUsd: 0.004,
-          servedModel: "openai/gpt-5-nano",
-        });
+        expect(onTelemetry).toHaveBeenCalledWith(
+          expect.objectContaining({
+            totalTokens: 400,
+            costUsd: 0.004,
+            servedModel: "openai/gpt-5-nano",
+          }),
+        );
 
         // Bounded at max 1 escalation attempt even if pass 2 still leaves uncaptured formulas
         passCount = 0;

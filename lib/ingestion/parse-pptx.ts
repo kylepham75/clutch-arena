@@ -147,7 +147,17 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
   try {
     const { generateObject } = await import("ai");
     const { z } = await import("zod");
-    const { getVisionModel } = await import("@/lib/ai/provider");
+    const {
+      getVisionModel,
+      extractOpenRouterProvenance,
+      estimateModelCostUsd,
+    } = await import("@/lib/ai/provider");
+    const {
+      withSameSlugRetry,
+      recordSlugFailure,
+      recordSlugSuccess,
+    } = await import("@/lib/ai/resilience");
+    const { buildAiTelemetry, traceLlmCall } = await import("@/lib/ai/tracing");
 
     const schema = z.object({
       equations: z.array(
@@ -166,21 +176,98 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
       ),
     });
 
-    const response = await generateObject({
-      model: getVisionModel(),
-      temperature: 0,
-      abortSignal: signal,
-      schema,
-      messages: [
+    const model = getVisionModel();
+    const visionSlug = String(
+      (model as any)?.modelId || (model as any)?.provider || "openai/gpt-5-nano",
+    );
+    const traceMeta = {
+      role: "vision_ocr" as const,
+      slug: visionSlug,
+      attempt: 1,
+    };
+
+    const extractVisionUsage = (res: unknown) => {
+      const provenance = extractOpenRouterProvenance(res);
+      const usage = (res as any)?.usage;
+      const inputTokens =
+        typeof usage?.inputTokens === "number"
+          ? usage.inputTokens
+          : typeof usage?.promptTokens === "number"
+            ? usage.promptTokens
+            : 0;
+      const outputTokens =
+        typeof usage?.outputTokens === "number"
+          ? usage.outputTokens
+          : typeof usage?.completionTokens === "number"
+            ? usage.completionTokens
+            : 0;
+      const totalTokens =
+        typeof usage?.totalTokens === "number"
+          ? usage.totalTokens
+          : inputTokens + outputTokens;
+      const safeIn = Number.isFinite(inputTokens) ? inputTokens : 0;
+      const safeOut = Number.isFinite(outputTokens) ? outputTokens : 0;
+      const safeTotal = Number.isFinite(totalTokens) ? totalTokens : safeIn + safeOut;
+      const servedModel = provenance.servedModel ?? visionSlug;
+      const hasTokens = safeIn > 0 || safeOut > 0 || safeTotal > 0;
+      const costUsd =
+        provenance.costUsd > 0
+          ? provenance.costUsd
+          : hasTokens
+            ? estimateModelCostUsd(servedModel, {
+                inputTokens: safeIn,
+                outputTokens: safeOut,
+                totalTokens: safeTotal,
+              })
+            : 0;
+      return {
+        servedModel,
+        inputTokens: safeIn,
+        outputTokens: safeOut,
+        totalTokens: safeTotal,
+        costUsd: Number(costUsd.toFixed(6)),
+      };
+    };
+
+    let response: Awaited<ReturnType<typeof generateObject<typeof schema>>>;
+    try {
+      response = await withSameSlugRetry(
+        () =>
+          traceLlmCall(
+            traceMeta,
+            () =>
+              generateObject({
+                model,
+                temperature: 0,
+                abortSignal: signal,
+                maxRetries: 0,
+                experimental_telemetry: buildAiTelemetry(traceMeta),
+                schema,
+                messages: [
+                  {
+                    role: "user",
+                    content: [
+                      { type: "text", text: promptText },
+                      { type: "image", image: imageBytes, mediaType: mimeType },
+                    ],
+                  },
+                ],
+              }),
+            (res) => extractVisionUsage(res),
+          ),
         {
-          role: "user",
-          content: [
-            { type: "text", text: promptText },
-            { type: "image", image: imageBytes, mediaType: mimeType },
-          ],
+          maxRetries: 1,
+          signal,
+          slug: visionSlug,
         },
-      ],
-    });
+      );
+      await recordSlugSuccess(visionSlug);
+    } catch (visionErr) {
+      if (!signal?.aborted) {
+        await recordSlugFailure(visionSlug, visionErr);
+      }
+      throw visionErr;
+    }
 
     const items = response.object?.equations || [];
     return items

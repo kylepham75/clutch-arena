@@ -38,6 +38,11 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Validate eval harness & agent docs sync
+        run: |
+          npm run eval:live -- --dry-run
+          node -e "const fs=require('fs'); if(fs.existsSync('AGENTS.md')&&fs.existsSync('CLAUDE.md')){const a=fs.readFileSync('AGENTS.md','utf8').replace(/\r\n/g,'\n'); const c=fs.readFileSync('CLAUDE.md','utf8').replace(/\r\n/g,'\n'); if(a.slice(a.indexOf('## 1.'))!==c.slice(c.indexOf('## 1.'))){console.error('AGENTS.md and CLAUDE.md guardrail sections differ'); process.exit(1);}}"
+
       - name: Build application
         run: npm run build
 

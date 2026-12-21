@@ -275,6 +275,41 @@ export interface SonnetInputTokenGuardResult {
   warning?: string;
 }
 
+function truncateToEstimatedTokens(text: string, maxTokens: number): string {
+  if (!text || maxTokens <= 0) return "";
+  let asciiChars = 0;
+  let nonAsciiChars = 0;
+  let endIdx = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const isHighSurrogate = code >= 0xd800 && code <= 0xdbff && i + 1 < text.length;
+    const stepLen = isHighSurrogate ? 2 : 1;
+
+    let nextAscii = asciiChars;
+    let nextNonAscii = nonAsciiChars;
+    if (isHighSurrogate) {
+      nextNonAscii += 2;
+    } else if (code <= 0x7f) {
+      nextAscii += 1;
+    } else {
+      nextNonAscii += 1;
+    }
+
+    if (Math.ceil(nextAscii / 4 + nextNonAscii / 2) > maxTokens) {
+      break;
+    }
+    asciiChars = nextAscii;
+    nonAsciiChars = nextNonAscii;
+    endIdx = i + stepLen;
+    if (isHighSurrogate) {
+      i += 1;
+    }
+  }
+
+  return text.slice(0, endIdx);
+}
+
 export function assertSonnetInputTokenGuard(
   promptText: string,
   modelId: string = PRIORITY_GENERATOR_SLUG,
@@ -286,7 +321,7 @@ export function assertSonnetInputTokenGuard(
   if (isSonnet && estimatedTokens > maxInputTokens) {
     const warning = `[TokenGuard] Sonnet 5.5 prompt estimated at ${estimatedTokens} tokens (exceeds SONNET_MAX_INPUT_TOKENS=${maxInputTokens}). Truncating to ${maxInputTokens} tokens to protect unit economics.`;
     console.warn(warning);
-    const truncatedPromptText = promptText.slice(0, maxInputTokens * 4);
+    const truncatedPromptText = truncateToEstimatedTokens(promptText, maxInputTokens);
     return {
       withinLimit: false,
       estimatedTokens,
@@ -307,6 +342,7 @@ export function assertSonnetInputTokenGuard(
 export interface TokenCliffOptions {
   tier?: string;
   throwOnExceeded?: boolean;
+  language?: "en" | "vi";
 }
 
 export interface TokenCliffResult {
@@ -324,7 +360,9 @@ export function assertPromptTokenCliff(
   const estimatedTokens = estimateTokenCount(prompt);
   if (estimatedTokens > HAIKU_TOKEN_CLIFF_THRESHOLD) {
     const customerMessage =
-      "This document exceeds the free plan limit. Please buy a 7-Day Cram Pass or upgrade to Pro plan to proceed.";
+      options?.language === "vi"
+        ? "Tài liệu này vượt quá giới hạn gói miễn phí. Vui lòng mua Gói Ôn Thi 7 Ngày (Cram Pass) hoặc nâng cấp lên Pro để tiếp tục."
+        : "This document exceeds the free plan limit. Please buy a 7-Day Cram Pass or upgrade to Pro plan to proceed.";
     const warning = `[TokenCliffWarning] Prompt exceeds threshold (~${estimatedTokens.toLocaleString()} estimated tokens, model: ${modelSlug || "unknown"}). Document exceeds free plan limit. Customer must buy a Cram Pass or upgrade to Pro plan to proceed (Claude Haiku 5.5 has a 5x price cliff at 100K tokens ($0.10/$0.50 -> $0.50/$2.50)).`;
     console.warn(warning);
 
@@ -562,6 +600,12 @@ export function getOpenRouterProviderConfigForSlug(
   };
 }
 
+export function isReasoningMandatorySlug(modelId: string): boolean {
+  const normalized = (modelId || "").trim().toLowerCase();
+  if (!normalized) return false;
+  return /claude-sonnet|claude-opus|\bo[134](?:-|$)/.test(normalized);
+}
+
 export function buildOpenRouterExtraBody(
   modelId: string,
   options?: {
@@ -588,8 +632,13 @@ export function buildOpenRouterExtraBody(
         };
       }
     } else {
+      const requested = options?.reasoningEffort ?? "low";
+      const safeEffort =
+        requested === "none" && isReasoningMandatorySlug(modelId)
+          ? "low"
+          : requested;
       extraBody.reasoning = {
-        effort: options?.reasoningEffort ?? "low",
+        effort: safeEffort,
       };
     }
   }
@@ -1058,21 +1107,32 @@ function resolveRoutePlan(role: ModelRouteRole, options?: ResolveRouteOptions) {
   let modelReasoningEffort: "low" | "medium" | "high" | "none" | undefined;
 
   if (role === "quiz_verifier") {
-    reasoning =
+    const requested =
       options?.reasoningEffort ??
       (/\bo[134](?:-|$)/i.test(slug) ? "low" : "none");
+    reasoning =
+      requested === "none" && isReasoningMandatorySlug(slug) ? "low" : requested;
     modelReasoningEffort = reasoning;
   } else if (isNotesRole) {
-    reasoning =
+    const requested =
       options?.reasoningEffort ??
       (slug === NOTES_FALLBACK_SLUG ? "low" : "none");
+    reasoning =
+      requested === "none" && isReasoningMandatorySlug(slug) ? "low" : requested;
     modelReasoningEffort = reasoning;
   } else if (role === "vision") {
-    reasoning = options?.reasoningEffort ?? route.reasoning;
+    const requested = options?.reasoningEffort ?? route.reasoning;
+    reasoning =
+      requested === "none" && isReasoningMandatorySlug(slug) ? "low" : requested;
     modelReasoningEffort = reasoning;
   } else {
-    reasoning = options?.reasoningEffort ?? route.reasoning;
-    modelReasoningEffort = options?.reasoningEffort;
+    const requested = options?.reasoningEffort ?? route.reasoning;
+    reasoning =
+      requested === "none" && isReasoningMandatorySlug(slug) ? "low" : requested;
+    modelReasoningEffort =
+      options?.reasoningEffort === "none" && isReasoningMandatorySlug(slug)
+        ? "low"
+        : options?.reasoningEffort;
   }
 
   return {

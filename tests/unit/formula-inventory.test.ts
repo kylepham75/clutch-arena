@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { generateObject, type LanguageModel } from "ai";
 import {
   buildFormulaInventory,

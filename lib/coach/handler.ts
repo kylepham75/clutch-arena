@@ -21,6 +21,7 @@ import {
   buildCoachSystemPrompt,
 } from "@/lib/ai/coach-prompt";
 import { buildAiTelemetry, recordLlmSpan } from "@/lib/ai/tracing";
+import { recordSlugFailure, recordSlugSuccess } from "@/lib/ai/resilience";
 import { IngestionError } from "@/lib/ingestion/errors";
 import { isAllowedOrigin } from "@/lib/utils";
 import { budgetSourceBlocks } from "@/lib/ai/budget-sources";
@@ -658,6 +659,7 @@ export function createCoachHandler(
           ...modelMessages,
         ],
         abortSignal: streamAbortController.signal,
+        allowSystemInMessages: true,
         maxRetries: 0,
         experimental_telemetry: buildAiTelemetry({
           role: "coach",
@@ -702,6 +704,9 @@ export function createCoachHandler(
               timestamp: new Date().toISOString(),
             });
           }
+          if (!request.signal.aborted) {
+            void recordSlugFailure(coachSlug, event.error);
+          }
           console.error(
             "[Coach Stream Error]",
             event.error instanceof Error ? event.error.message : event.error,
@@ -710,6 +715,7 @@ export function createCoachHandler(
         },
         onFinish: async (event) => {
           request.signal.removeEventListener("abort", forwardAbort);
+          void recordSlugSuccess(coachSlug);
           const provenance = extractOpenRouterProvenance(event);
           const inputTokens = event.usage?.inputTokens ?? 0;
           const outputTokens = event.usage?.outputTokens ?? 0;

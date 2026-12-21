@@ -308,6 +308,15 @@ export function evaluateQuizGoldenDeck(
     );
   }
 
+  if (
+    deck.expectsFinanceSolver === true &&
+    (metrics.financeSolverEvaluatedCount ?? 0) === 0
+  ) {
+    violations.push(
+      "Deck expects deterministic finance solver usage, but financeSolverEvaluatedCount was 0.",
+    );
+  }
+
   const passed = violations.length === 0;
 
   return {

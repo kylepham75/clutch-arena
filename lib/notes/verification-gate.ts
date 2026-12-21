@@ -1,4 +1,15 @@
 import { generateObject, type LanguageModel } from "ai";
+import {
+  estimateModelCostUsd,
+  extractOpenRouterProvenance,
+} from "@/lib/ai/provider";
+import {
+  withSameSlugRetry,
+  recordSlugFailure,
+  recordSlugSuccess,
+  type RequestDeadlineBudget,
+} from "@/lib/ai/resilience";
+import { buildAiTelemetry, traceLlmCall } from "@/lib/ai/tracing";
 import { IngestionError } from "@/lib/ingestion/errors";
 import type { SourceBlock } from "@/lib/schemas/ingestion";
 import {
@@ -333,6 +344,14 @@ export interface VerificationGateOptions {
   throwOnContradictedFormula?: boolean;
   numericEquivalenceOptions?: EquivalenceCheckOptions;
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
+  onUsage?: (info: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    costUsd: number;
+    servedModel?: string | null;
+  }) => void;
   enforceSectionQualityGate?: boolean;
   retrySectionFn?: (
     section: NoteSection,
@@ -603,6 +622,8 @@ export async function executeVerificationPipeline(input: {
         sources: input.sources,
         model: input.options.verifierModel,
         signal: input.options?.signal,
+        deadline: input.options?.deadline,
+        onUsage: input.options?.onUsage,
       });
     } catch (err) {
       console.warn(
@@ -1179,6 +1200,8 @@ export async function runCompilerV2VerificationGate(
     atoms: input.atoms,
     model: input.options?.verifierModel,
     signal: input.options?.signal,
+    deadline: input.options?.deadline,
+    onUsage: input.options?.onUsage,
   });
 
   // 3. Compiler quality rubric evaluation
@@ -1253,6 +1276,8 @@ export async function runCompilerV2VerificationGate(
         atoms: input.atoms,
         model: input.options?.verifierModel,
         signal: input.options?.signal,
+        deadline: input.options?.deadline,
+        onUsage: input.options?.onUsage,
       });
     }
   }
@@ -2102,27 +2127,115 @@ export async function runVerificationGate(
           }
         }
       } else if (options?.repairModel) {
-        const repairRes = await generateObject({
-          model: options.repairModel,
-          schema: synthesisSchema,
-          system: CLUTCH_NOTES_SYSTEM_PROMPT,
-          prompt: repairPrompt,
-          temperature: 0,
-          abortSignal: options.signal,
-          maxOutputTokens: 32_768,
-          providerOptions: {
-            google: {
-              thinkingConfig: {
-                thinkingLevel: "low",
-              },
+        const repairModel = options.repairModel;
+        const repairSlug = String(
+          (repairModel as any)?.modelId ||
+            (repairModel as any)?.id ||
+            (repairModel as any)?.provider ||
+            "unknown",
+        );
+        const repairTraceMeta = {
+          role: "notes_repair" as const,
+          slug: repairSlug,
+          attempt: 1,
+        };
+        const extractRepairUsage = (res: unknown) => {
+          const provenance = extractOpenRouterProvenance(res);
+          const usage = (res as any)?.usage;
+          const inputTokens =
+            typeof usage?.inputTokens === "number"
+              ? usage.inputTokens
+              : typeof usage?.promptTokens === "number"
+                ? usage.promptTokens
+                : 0;
+          const outputTokens =
+            typeof usage?.outputTokens === "number"
+              ? usage.outputTokens
+              : typeof usage?.completionTokens === "number"
+                ? usage.completionTokens
+                : 0;
+          const totalTokens =
+            typeof usage?.totalTokens === "number"
+              ? usage.totalTokens
+              : inputTokens + outputTokens;
+          const safeIn = Number.isFinite(inputTokens) ? inputTokens : 0;
+          const safeOut = Number.isFinite(outputTokens) ? outputTokens : 0;
+          const safeTotal = Number.isFinite(totalTokens) ? totalTokens : safeIn + safeOut;
+          const servedModel =
+            provenance.servedModel ??
+            (typeof (repairModel as any)?.modelId === "string"
+              ? ((repairModel as any).modelId as string).trim() || null
+              : null);
+          const hasTokens = safeIn > 0 || safeOut > 0 || safeTotal > 0;
+          const costUsd =
+            provenance.costUsd > 0
+              ? provenance.costUsd
+              : hasTokens
+                ? estimateModelCostUsd(servedModel, {
+                    inputTokens: safeIn,
+                    outputTokens: safeOut,
+                    totalTokens: safeTotal,
+                  })
+                : 0;
+          return {
+            servedModel,
+            inputTokens: safeIn,
+            outputTokens: safeOut,
+            totalTokens: safeTotal,
+            costUsd: Number(costUsd.toFixed(6)),
+          };
+        };
+
+        let repairRes: Awaited<ReturnType<typeof generateObject<typeof synthesisSchema>>>;
+        try {
+          repairRes = await withSameSlugRetry(
+            () =>
+              traceLlmCall(
+                repairTraceMeta,
+                () =>
+                  generateObject({
+                    model: repairModel,
+                    schema: synthesisSchema,
+                    system: CLUTCH_NOTES_SYSTEM_PROMPT,
+                    prompt: repairPrompt,
+                    temperature: 0,
+                    abortSignal: options.signal,
+                    maxRetries: 0,
+                    maxOutputTokens: 32_768,
+                    experimental_telemetry: buildAiTelemetry(repairTraceMeta),
+                    providerOptions: {
+                      google: {
+                        thinkingConfig: {
+                          thinkingLevel: "low",
+                        },
+                      },
+                      openrouter: {
+                        reasoning: {
+                          effort: getSafeOpenRouterReasoningEffort(repairModel),
+                        },
+                      },
+                    },
+                  }),
+                (result) => extractRepairUsage(result),
+              ),
+            {
+              maxRetries: 1,
+              signal: options.signal,
+              deadline: options.deadline,
+              slug: repairSlug,
             },
-            openrouter: {
-              reasoning: {
-                effort: getSafeOpenRouterReasoningEffort(options.repairModel),
-              },
-            },
-          },
-        });
+          );
+          await recordSlugSuccess(repairSlug);
+        } catch (repairErr) {
+          if (!options.signal?.aborted) {
+            await recordSlugFailure(repairSlug, repairErr);
+          }
+          throw repairErr;
+        }
+
+        if (options.onUsage) {
+          options.onUsage(extractRepairUsage(repairRes));
+        }
 
         if (repairRes?.object && Array.isArray(repairRes.object.sections)) {
           repairedSections = repairRes.object.sections.map((sec, idx) =>

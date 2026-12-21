@@ -779,6 +779,59 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
       expect(result.pack.questions).toHaveLength(1);
       // Both base and conceptVariant have financeSpec: each must be solved exactly once (total 2 invocations)
       expect(applyFinanceSolverSpy).toHaveBeenCalledTimes(2);
+      expect(result.costUsd).toBeGreaterThan(0);
+      // evalMetrics populated (verifier stub omits doGenerate/specificationVersion -> skipped via allowUnconfiguredSkip)
+      expect(result.evalMetrics).toEqual({
+        generatedCount: 1,
+        droppedCount: 0,
+        verifierEvaluatedCount: 0,
+        verifierDisagreementCount: 0,
+        financeSolverEvaluatedCount: 1,
+        financeSolverMismatchCount: 0,
+      });
+    });
+
+    it("falls back to estimateModelCostUsd in verifyQuestionsBlindly when inline provenance cost is absent", async () => {
+      generateObjectMock.mockReset();
+      generateObjectMock.mockResolvedValueOnce({
+        object: {
+          verdicts: [
+            {
+              id: "q-cost-1",
+              selectedIndex: 0,
+              isAmbiguous: false,
+              confidence: "high",
+              reason: "Clear answer.",
+            },
+          ],
+        },
+        usage: { inputTokens: 10_000, outputTokens: 2_000, totalTokens: 12_000 },
+      });
+
+      const verifierModel = {
+        modelId: "deepseek/deepseek-v4.1-flash-1214",
+        specificationVersion: "v2",
+      } as unknown as LanguageModel;
+
+      const res = await verifyQuestionsBlindly(
+        [
+          {
+            id: "q-cost-1",
+            question: "What is NPV?",
+            options: ["Net Present Value", "Net Price Value", "None", "Zero"],
+            correctIndex: 0,
+          },
+        ],
+        {
+          generatorSlug: "anthropic/claude-haiku-5.5",
+          verifierSlug: "deepseek/deepseek-v4.1-flash-1214",
+          verifierModel,
+          includeConceptVariants: false,
+        },
+      );
+
+      expect(res.verifiedIds).toEqual(["q-cost-1"]);
+      expect(res.costUsd).toBeGreaterThan(0);
     });
   });
 });

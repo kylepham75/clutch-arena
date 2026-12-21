@@ -1262,4 +1262,60 @@ describe("Resilience: Same-Slug Retry & Circuit Breaker", () => {
     expect(mockGenerateObject.mock.calls[2][0].model).toBe(fallbackModel);
     expect(mockGenerateObject.mock.calls[0][0].maxRetries).toBe(0);
   });
+
+  it("planDocumentBlueprint falls back to estimateModelCostUsd and emits inputTokens/outputTokens when inline cost is omitted", async () => {
+    const onUsage = vi.fn();
+    const haikuModel = { modelId: "anthropic/claude-haiku-5.5" } as unknown as LanguageModel;
+    mockGenerateObject.mockResolvedValueOnce({
+      object: {
+        title: "COST FALLBACK BLUEPRINT",
+        subject: "Finance",
+        primaryLanguage: "bilingual",
+        executiveSummary: "Summary.",
+        sections: [
+          {
+            id: "sec-a-1",
+            letter: "A",
+            titleVi: "A. CORE",
+            sourceSlides: [1],
+            requiredFormulaIds: [],
+            requiredAtomIds: [],
+            symbolScopeId: "sec-a",
+            targetBlockBudget: 4,
+          },
+        ],
+        glossary: [],
+      },
+      usage: { inputTokens: 10_000, outputTokens: 2_000, totalTokens: 12_000 },
+    });
+
+    await planDocumentBlueprint({
+      fileName: "CostFallback.pptx",
+      totalSlideCount: 1,
+      includedSlides: [
+        {
+          slide: 1,
+          label: "Slide 1",
+          tags: ["CONCEPT"],
+          disposition: "INCLUDE",
+          reason: "Core",
+          requiresVisionAdjudication: false,
+          extractedRecipeSteps: [],
+          cleanedText: "Core valuation text",
+        },
+      ],
+      acceptedFormulas: [],
+      atoms: [],
+      model: haikuModel,
+      onUsage,
+    });
+
+    expect(onUsage).toHaveBeenCalledTimes(1);
+    const info = onUsage.mock.calls[0]?.[0];
+    expect(info.inputTokens).toBe(10_000);
+    expect(info.outputTokens).toBe(2_000);
+    expect(info.totalTokens).toBe(12_000);
+    expect(info.costUsd).toBeGreaterThan(0);
+    expect(info.costUsd).toBeCloseTo(0.002, 5);
+  });
 });

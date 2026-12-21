@@ -1,4 +1,15 @@
 import { generateObject, type LanguageModel } from "ai";
+import {
+  estimateModelCostUsd,
+  extractOpenRouterProvenance,
+} from "@/lib/ai/provider";
+import {
+  withSameSlugRetry,
+  recordSlugFailure,
+  recordSlugSuccess,
+  type RequestDeadlineBudget,
+} from "@/lib/ai/resilience";
+import { buildAiTelemetry, traceLlmCall } from "@/lib/ai/tracing";
 import type { SourceBlock } from "@/lib/schemas/ingestion";
 import type {
   OcrTranscribedEquation,
@@ -1155,12 +1166,69 @@ export function isFormulaGroundedOnSlide(
  * Extracts formulas and claims from slide sources in chunked batches (default 8 slides/chunk).
  * Chunks are executed concurrently (up to 4 in parallel) to dramatically reduce latency on large decks.
  */
+export interface LlmCallUsageCallbackInfo {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  servedModel?: string | null;
+}
+
+function extractModelCallUsage(res: unknown, model: LanguageModel): LlmCallUsageCallbackInfo {
+  const provenance = extractOpenRouterProvenance(res);
+  const usage = (res as any)?.usage;
+  const inputTokens =
+    typeof usage?.inputTokens === "number"
+      ? usage.inputTokens
+      : typeof usage?.promptTokens === "number"
+        ? usage.promptTokens
+        : 0;
+  const outputTokens =
+    typeof usage?.outputTokens === "number"
+      ? usage.outputTokens
+      : typeof usage?.completionTokens === "number"
+        ? usage.completionTokens
+        : 0;
+  const totalTokens =
+    typeof usage?.totalTokens === "number"
+      ? usage.totalTokens
+      : inputTokens + outputTokens;
+  const safeIn = Number.isFinite(inputTokens) ? inputTokens : 0;
+  const safeOut = Number.isFinite(outputTokens) ? outputTokens : 0;
+  const safeTotal = Number.isFinite(totalTokens) ? totalTokens : safeIn + safeOut;
+  const modelIdFromInstance =
+    typeof (model as any)?.modelId === "string"
+      ? ((model as any).modelId as string).trim() || null
+      : null;
+  const servedModel = provenance.servedModel ?? modelIdFromInstance;
+  const hasTokens = safeIn > 0 || safeOut > 0 || safeTotal > 0;
+  const costUsd =
+    provenance.costUsd > 0
+      ? provenance.costUsd
+      : hasTokens
+        ? estimateModelCostUsd(servedModel, {
+            inputTokens: safeIn,
+            outputTokens: safeOut,
+            totalTokens: safeTotal,
+          })
+        : 0;
+  return {
+    servedModel,
+    inputTokens: safeIn,
+    outputTokens: safeOut,
+    totalTokens: safeTotal,
+    costUsd: Number(costUsd.toFixed(6)),
+  };
+}
+
 export async function extractChunkedSlideInventory(options: {
   sources: SourceBlock[];
   model: LanguageModel;
   chunkSize?: number;
   concurrency?: number;
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
+  onUsage?: (info: LlmCallUsageCallbackInfo) => void;
 }): Promise<{
   formulas: ExtractedFormulaItem[];
   claims: ExtractedSlideClaim[];
@@ -1193,26 +1261,67 @@ export async function extractChunkedSlideInventory(options: {
       const chunk = chunks[idx];
       const chunkSlideSet = new Set(chunk.map((item) => item.slide));
 
-      const response = await generateObject({
-        model: options.model,
-        schema: extractionSchema,
-        system: EXTRACTION_SYSTEM_PROMPT,
-        prompt: buildChunkExtractionPrompt(chunk),
-        temperature: 0,
-        abortSignal: options.signal,
-        providerOptions: {
-          google: {
-            thinkingConfig: {
-              thinkingLevel: "low",
-            },
+      const extractorSlug = String(
+        (options.model as any)?.modelId ||
+          (options.model as any)?.id ||
+          (options.model as any)?.provider ||
+          "unknown",
+      );
+      const extractorTraceMeta = {
+        role: "notes_extractor" as const,
+        slug: extractorSlug,
+        attempt: 1,
+      };
+
+      let response: Awaited<ReturnType<typeof generateObject<typeof extractionSchema>>>;
+      try {
+        response = await withSameSlugRetry(
+          () =>
+            traceLlmCall(
+              extractorTraceMeta,
+              () =>
+                generateObject({
+                  model: options.model,
+                  schema: extractionSchema,
+                  system: EXTRACTION_SYSTEM_PROMPT,
+                  prompt: buildChunkExtractionPrompt(chunk),
+                  temperature: 0,
+                  abortSignal: options.signal,
+                  maxRetries: 0,
+                  experimental_telemetry: buildAiTelemetry(extractorTraceMeta),
+                  providerOptions: {
+                    google: {
+                      thinkingConfig: {
+                        thinkingLevel: "low",
+                      },
+                    },
+                    openrouter: {
+                      reasoning: {
+                        effort: getSafeOpenRouterReasoningEffort(options.model),
+                      },
+                    },
+                  },
+                }),
+              (result) => extractModelCallUsage(result, options.model),
+            ),
+          {
+            maxRetries: 1,
+            signal: options.signal,
+            deadline: options.deadline,
+            slug: extractorSlug,
           },
-          openrouter: {
-            reasoning: {
-              effort: getSafeOpenRouterReasoningEffort(options.model),
-            },
-          },
-        },
-      });
+        );
+        await recordSlugSuccess(extractorSlug);
+      } catch (err) {
+        if (!options.signal?.aborted) {
+          await recordSlugFailure(extractorSlug, err);
+        }
+        throw err;
+      }
+
+      if (options.onUsage) {
+        options.onUsage(extractModelCallUsage(response, options.model));
+      }
 
       const result = response.object as ExtractionResult;
       const formulas: ExtractedFormulaItem[] = [];
@@ -1519,6 +1628,8 @@ export interface BuildMergedFormulaLedgerInput
   model?: LanguageModel;
   chunkSize?: number;
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
+  onUsage?: (info: LlmCallUsageCallbackInfo) => void;
 }
 
 /**
@@ -1540,6 +1651,8 @@ export async function buildMergedFormulaLedger(
       model: input.model,
       chunkSize: input.chunkSize,
       signal: input.signal,
+      deadline: input.deadline,
+      onUsage: input.onUsage,
     });
 
     const ledger = mergeFormulaLedger({

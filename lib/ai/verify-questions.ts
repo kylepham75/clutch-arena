@@ -1,3 +1,4 @@
+import "server-only";
 import { asSchema, generateObject, jsonSchema, type LanguageModel } from "ai";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
@@ -650,6 +651,7 @@ async function invokeBlindVerifierModel(
               temperature: 0.0,
               maxOutputTokens: 8_192,
               messages,
+              allowSystemInMessages: true,
               abortSignal: options?.signal,
               maxRetries: 0,
               experimental_telemetry: buildAiTelemetry(traceMeta),
@@ -892,8 +894,9 @@ export async function verifyQuestionsBlindly<
     allVerdicts.push(...chunkVerdicts);
 
     const provenance = extractOpenRouterProvenance(rawResult);
-    if (typeof provenance.costUsd === "number") {
-      totalCostUsd += provenance.costUsd;
+    const spanUsage = extractVerifierSpanUsage(rawResult, activeModel, activeSlug);
+    if (typeof spanUsage.costUsd === "number" && Number.isFinite(spanUsage.costUsd)) {
+      totalCostUsd += spanUsage.costUsd;
     }
 
     if (!servedVerifierModel) {

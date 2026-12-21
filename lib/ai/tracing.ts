@@ -1,3 +1,4 @@
+import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 export type LlmCallRole =
@@ -11,7 +12,8 @@ export type LlmCallRole =
   | "notes_repair"
   | "notes_synthesis"
   | "coach"
-  | "vision_ocr";
+  | "vision_ocr"
+  | "repair";
 
 export interface LlmCallSpanRecord {
   role: LlmCallRole;

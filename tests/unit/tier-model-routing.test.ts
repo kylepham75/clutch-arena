@@ -1015,5 +1015,58 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       }) as { modelId?: string };
       expect(clampedModel.modelId).toBe(DEFAULT_NOTES_GENERATOR_SLUG);
     });
+
+    it("coerces reasoningEffort 'none' to 'low' on mandatory-reasoning models", () => {
+      const sonnetBody = buildOpenRouterExtraBody("anthropic/claude-sonnet-5.5", {
+        reasoningEffort: "none",
+      }) as { reasoning?: { effort?: string } };
+      expect(sonnetBody.reasoning?.effort).toBe("low");
+
+      const opusBody = buildOpenRouterExtraBody("anthropic/claude-opus-5.5", {
+        reasoningEffort: "none",
+      }) as { reasoning?: { effort?: string } };
+      expect(opusBody.reasoning?.effort).toBe("low");
+
+      const o3Body = buildOpenRouterExtraBody("openai/o3-mini", {
+        reasoningEffort: "none",
+      }) as { reasoning?: { effort?: string } };
+      expect(o3Body.reasoning?.effort).toBe("low");
+    });
+
+    it("truncates non-ASCII Vietnamese prompts strictly within SONNET_MAX_INPUT_TOKENS without splitting surrogate pairs", async () => {
+      const { assertSonnetInputTokenGuard, SONNET_MAX_INPUT_TOKENS } = await import(
+        "@/lib/ai/provider"
+      );
+      const vnChunk = "Tỷ suất sinh lời kỳ vọng và chi phí vốn bình quân 🚀 ";
+      const longVnPrompt = vnChunk.repeat(600);
+      const result = assertSonnetInputTokenGuard(
+        longVnPrompt,
+        "anthropic/claude-sonnet-5.5",
+      );
+      expect(result.withinLimit).toBe(false);
+      expect(estimateTokenCount(result.truncatedPromptText)).toBeLessThanOrEqual(
+        SONNET_MAX_INPUT_TOKENS,
+      );
+      // Verify no dangling high surrogate at end of string
+      const lastCode = result.truncatedPromptText.charCodeAt(
+        result.truncatedPromptText.length - 1,
+      );
+      expect(lastCode >= 0xd800 && lastCode <= 0xdbff).toBe(false);
+    });
+
+    it("localizes assertPromptTokenCliff customerMessage when language is 'vi'", () => {
+      const hugePrompt = "a".repeat(HAIKU_TOKEN_CLIFF_THRESHOLD * 4 + 400);
+      const enRes = assertPromptTokenCliff(hugePrompt, DEFAULT_GENERATOR_SLUG, {
+        language: "en",
+      });
+      const viRes = assertPromptTokenCliff(hugePrompt, DEFAULT_GENERATOR_SLUG, {
+        language: "vi",
+      });
+      expect(enRes.isCliffWarning).toBe(true);
+      expect(enRes.customerMessage).toContain("7-Day Cram Pass");
+      expect(viRes.isCliffWarning).toBe(true);
+      expect(viRes.customerMessage).toContain("Cram Pass");
+      expect(viRes.customerMessage).toContain("vượt quá giới hạn gói miễn phí");
+    });
   });
 });

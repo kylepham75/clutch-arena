@@ -1644,7 +1644,7 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
         expect(spyRecordCogs).toHaveBeenCalledWith(
           "user-cogs-token-fallback",
           "pro",
-          0.02,
+          0.005,
           expect.any(Number),
           "ROW",
         );

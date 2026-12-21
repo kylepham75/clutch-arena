@@ -1,5 +1,17 @@
+import "server-only";
 import { z } from "zod";
 import { generateObject, type LanguageModel } from "ai";
+import {
+  estimateModelCostUsd,
+  extractOpenRouterProvenance,
+} from "@/lib/ai/provider";
+import {
+  withSameSlugRetry,
+  recordSlugFailure,
+  recordSlugSuccess,
+  type RequestDeadlineBudget,
+} from "@/lib/ai/resilience";
+import { buildAiTelemetry, traceLlmCall } from "@/lib/ai/tracing";
 import type { SourceBlock } from "@/lib/schemas/ingestion";
 import {
   verifierOutputSchema,
@@ -1104,6 +1116,70 @@ export function evaluateClaimSupportDeterministically(
  * Evaluates evidence packets across section drafts or claims, running adversarial critic checks
  * and emitting structured NoteDefect items for non-supported outcomes.
  */
+export interface CriticUsageInfo {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  servedModel?: string | null;
+}
+
+function extractCriticUsage(res: unknown, model: LanguageModel): CriticUsageInfo {
+  const provenance = extractOpenRouterProvenance(res);
+  const usage = (res as any)?.usage;
+  const inputTokens =
+    typeof usage?.inputTokens === "number"
+      ? usage.inputTokens
+      : typeof usage?.promptTokens === "number"
+        ? usage.promptTokens
+        : 0;
+  const outputTokens =
+    typeof usage?.outputTokens === "number"
+      ? usage.outputTokens
+      : typeof usage?.completionTokens === "number"
+        ? usage.completionTokens
+        : 0;
+  const totalTokens =
+    typeof usage?.totalTokens === "number"
+      ? usage.totalTokens
+      : inputTokens + outputTokens;
+  const safeIn = Number.isFinite(inputTokens) ? inputTokens : 0;
+  const safeOut = Number.isFinite(outputTokens) ? outputTokens : 0;
+  const safeTotal = Number.isFinite(totalTokens) ? totalTokens : safeIn + safeOut;
+  const modelIdFromInstance =
+    typeof (model as any)?.modelId === "string"
+      ? ((model as any).modelId as string).trim() || null
+      : null;
+  const servedModel = provenance.servedModel ?? modelIdFromInstance;
+  const hasTokens = safeIn > 0 || safeOut > 0 || safeTotal > 0;
+  const costUsd =
+    provenance.costUsd > 0
+      ? provenance.costUsd
+      : hasTokens
+        ? estimateModelCostUsd(servedModel, {
+            inputTokens: safeIn,
+            outputTokens: safeOut,
+            totalTokens: safeTotal,
+          })
+        : 0;
+  return {
+    servedModel,
+    inputTokens: safeIn,
+    outputTokens: safeOut,
+    totalTokens: safeTotal,
+    costUsd: Number(costUsd.toFixed(6)),
+  };
+}
+
+function getCriticModelSlug(model: LanguageModel): string {
+  return String(
+    (model as any)?.modelId ||
+      (model as any)?.id ||
+      (model as any)?.provider ||
+      "unknown",
+  );
+}
+
 export async function evaluateEvidencePackets(input: {
   packets?: EvidencePacketItem[];
   claims?: VerifiableNoteClaim[];
@@ -1113,6 +1189,8 @@ export async function evaluateEvidencePackets(input: {
   atoms?: SourceAtom[];
   model?: LanguageModel;
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
+  onUsage?: (info: CriticUsageInfo) => void;
 }): Promise<EvidencePacketCriticReport> {
   let packets: EvidencePacketItem[] = [];
 
@@ -1178,24 +1256,51 @@ export async function evaluateEvidencePackets(input: {
   const returnedVerdictsMap = new Map<string, EvidencePacketCriticVerdict>();
 
   if (input.model) {
+    const model = input.model;
+    const criticSlug = getCriticModelSlug(model);
+    const criticTraceMeta = {
+      role: "notes_critic" as const,
+      slug: criticSlug,
+      attempt: 1,
+    };
     try {
       const prompt = buildEvidencePacketCriticPrompt(packets, input.sources, input.atoms);
-      const res = await generateObject({
-        model: input.model,
-        schema: evidencePacketCriticOutputSchema,
-        system: EVIDENCE_PACKET_CRITIC_SYSTEM_PROMPT,
-        prompt,
-        temperature: 0,
-        abortSignal: input.signal,
-        maxOutputTokens: 8_192,
-        providerOptions: {
-          openrouter: {
-            reasoning: {
-              effort: getSafeOpenRouterReasoningEffort(input.model),
-            },
-          },
+      const res = await withSameSlugRetry(
+        () =>
+          traceLlmCall(
+            criticTraceMeta,
+            () =>
+              generateObject({
+                model,
+                schema: evidencePacketCriticOutputSchema,
+                system: EVIDENCE_PACKET_CRITIC_SYSTEM_PROMPT,
+                prompt,
+                temperature: 0,
+                abortSignal: input.signal,
+                maxRetries: 0,
+                maxOutputTokens: 8_192,
+                experimental_telemetry: buildAiTelemetry(criticTraceMeta),
+                providerOptions: {
+                  openrouter: {
+                    reasoning: {
+                      effort: getSafeOpenRouterReasoningEffort(model),
+                    },
+                  },
+                },
+              }),
+            (result) => extractCriticUsage(result, model),
+          ),
+        {
+          maxRetries: 1,
+          signal: input.signal,
+          deadline: input.deadline,
+          slug: criticSlug,
         },
-      });
+      );
+      await recordSlugSuccess(criticSlug);
+      if (input.onUsage) {
+        input.onUsage(extractCriticUsage(res, model));
+      }
 
       if (res?.object?.verdicts) {
         for (const v of res.object.verdicts) {
@@ -1206,6 +1311,9 @@ export async function evaluateEvidencePackets(input: {
         }
       }
     } catch (err) {
+      if (!input.signal?.aborted) {
+        await recordSlugFailure(criticSlug, err);
+      }
       console.warn(
         "[evaluateEvidencePackets] LLM criticism failed, falling back to deterministic evaluation:",
         err,
@@ -1377,6 +1485,8 @@ export async function verifyNoteClaimsWithLlm(options: {
   sources: SourceBlock[];
   model: LanguageModel;
   signal?: AbortSignal;
+  deadline?: RequestDeadlineBudget;
+  onUsage?: (info: CriticUsageInfo) => void;
 }): Promise<VerifierLlmReport> {
   const claims = extractVerifiableClaimsFromNote(options.sections);
 
@@ -1394,23 +1504,58 @@ export async function verifyNoteClaimsWithLlm(options: {
   }
 
   const prompt = buildVerifierPrompt(claims, options.sources);
+  const criticSlug = getCriticModelSlug(options.model);
+  const criticTraceMeta = {
+    role: "notes_critic" as const,
+    slug: criticSlug,
+    attempt: 1,
+  };
 
-  const response = await generateObject({
-    model: options.model,
-    schema: verifierOutputSchema,
-    system: VERIFIER_SYSTEM_PROMPT,
-    prompt,
-    temperature: 0,
-    abortSignal: options.signal,
-    maxOutputTokens: 8_192,
-    providerOptions: {
-      openrouter: {
-        reasoning: {
-          effort: getSafeOpenRouterReasoningEffort(options.model),
-        },
+  let response: Awaited<ReturnType<typeof generateObject<typeof verifierOutputSchema>>>;
+  try {
+    response = await withSameSlugRetry(
+      () =>
+        traceLlmCall(
+          criticTraceMeta,
+          () =>
+            generateObject({
+              model: options.model,
+              schema: verifierOutputSchema,
+              system: VERIFIER_SYSTEM_PROMPT,
+              prompt,
+              temperature: 0,
+              abortSignal: options.signal,
+              maxRetries: 0,
+              maxOutputTokens: 8_192,
+              experimental_telemetry: buildAiTelemetry(criticTraceMeta),
+              providerOptions: {
+                openrouter: {
+                  reasoning: {
+                    effort: getSafeOpenRouterReasoningEffort(options.model),
+                  },
+                },
+              },
+            }),
+          (result) => extractCriticUsage(result, options.model),
+        ),
+      {
+        maxRetries: 1,
+        signal: options.signal,
+        deadline: options.deadline,
+        slug: criticSlug,
       },
-    },
-  });
+    );
+    await recordSlugSuccess(criticSlug);
+  } catch (err) {
+    if (!options.signal?.aborted) {
+      await recordSlugFailure(criticSlug, err);
+    }
+    throw err;
+  }
+
+  if (options.onUsage) {
+    options.onUsage(extractCriticUsage(response, options.model));
+  }
 
   const returnedVerdictsMap = new Map<string, ClaimVerificationItem>();
   const output = response.object as VerifierOutput;

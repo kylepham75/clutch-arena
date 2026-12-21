@@ -786,6 +786,9 @@ export async function POST(request: NextRequest) {
 
     let telemetryCostUsd = 0;
     let telemetryTotalTokens = 0;
+    let telemetryInputTokens = 0;
+    let telemetryOutputTokens = 0;
+    let telemetryServedModel: string | undefined;
     const note = await generateClutchNote({
       fileName,
       slideCount,
@@ -806,6 +809,15 @@ export async function POST(request: NextRequest) {
         }
         if (typeof t.totalTokens === "number" && Number.isFinite(t.totalTokens) && t.totalTokens > 0) {
           telemetryTotalTokens = t.totalTokens;
+        }
+        if (typeof t.inputTokens === "number" && Number.isFinite(t.inputTokens) && t.inputTokens > 0) {
+          telemetryInputTokens = t.inputTokens;
+        }
+        if (typeof t.outputTokens === "number" && Number.isFinite(t.outputTokens) && t.outputTokens > 0) {
+          telemetryOutputTokens = t.outputTokens;
+        }
+        if (t.servedModel) {
+          telemetryServedModel = t.servedModel;
         }
       },
       ...(parsedDeck
@@ -835,6 +847,9 @@ export async function POST(request: NextRequest) {
     const actualCostUsd = computeNotesV2DeckCogsUsd({
       telemetryCostUsd,
       totalTokens: telemetryTotalTokens,
+      ...(telemetryInputTokens > 0 ? { inputTokens: telemetryInputTokens } : {}),
+      ...(telemetryOutputTokens > 0 ? { outputTokens: telemetryOutputTokens } : {}),
+      ...(telemetryServedModel ? { modelSlug: telemetryServedModel } : {}),
       visionCostUsd,
       reservedCostUsd: reservedCost,
     });

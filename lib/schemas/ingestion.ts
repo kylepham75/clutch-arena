@@ -74,4 +74,12 @@ export type GenerationResult = {
   pipelineVersion?: string;
   servedModel?: string | null;
   costUsd?: number;
+  evalMetrics?: {
+    generatedCount: number;
+    droppedCount: number;
+    verifierEvaluatedCount: number;
+    verifierDisagreementCount: number;
+    financeSolverEvaluatedCount: number;
+    financeSolverMismatchCount: number;
+  };
 };

@@ -7,6 +7,7 @@ import type {
 } from "@/lib/schemas/ingestion";
 import type { OcrTranscribedEquation } from "./parse-pptx";
 import { createRequire } from "node:module";
+import { getOpenRouterApiKey } from "@/lib/ai/provider";
 import { IngestionError } from "./errors";
 import { MAX_PDF_PAGES, MAX_EXTRACTED_CHARACTERS } from "./limits";
 import {
@@ -115,19 +116,8 @@ export function hasValidGeminiKey(): boolean {
 }
 
 export function hasValidOpenRouterKey(): boolean {
-  const key = (
-    process.env.OPENROUTER_API_KEY ||
-    process.env.OPEN_ROUTER_API_KEY ||
-    process.env.OPENROUTER_KEY ||
-    process.env.OPEN_ROUTER_KEY
-  )?.trim();
-  return Boolean(
-    key &&
-      key !== "your-openrouter-key-here" &&
-      key !== "your-api-key-here" &&
-      !key.includes("placeholder") &&
-      key.length > 10,
-  );
+  const key = getOpenRouterApiKey();
+  return Boolean(key && !key.includes("placeholder") && key.length > 10);
 }
 
 export function hasValidVisionKey(): boolean {
@@ -150,37 +140,120 @@ export const defaultOpenRouterVisionTranscriber: PdfVisionTranscriber = async ({
       : "Transcribe all visible text, formulas (in LaTeX), and tables (in Markdown) on this page accurately. Return clean Markdown text.";
 
   const { generateText } = await import("ai");
-  const { getVisionModel, extractOpenRouterProvenance } = await import(
-    "@/lib/ai/provider"
-  );
+  const {
+    getVisionModel,
+    extractOpenRouterProvenance,
+    estimateModelCostUsd,
+  } = await import("@/lib/ai/provider");
+  const {
+    withSameSlugRetry,
+    recordSlugFailure,
+    recordSlugSuccess,
+  } = await import("@/lib/ai/resilience");
+  const { buildAiTelemetry, traceLlmCall } = await import("@/lib/ai/tracing");
 
   const model = getVisionModel();
-  const result = await generateText({
-    model,
-    temperature: 0,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          { type: "image", image: imageBytes },
-        ],
-      },
-    ],
-    abortSignal: signal,
-  });
-
-  const text = result.text.trim();
-  const provenance = extractOpenRouterProvenance(result);
+  const visionSlug = String(
+    (model as any)?.modelId || (model as any)?.provider || "openai/gpt-5-nano",
+  );
+  const traceMeta = {
+    role: "vision_ocr" as const,
+    slug: visionSlug,
+    attempt: 1,
+  };
   const fallbackCost =
     mode === "equation_crop"
       ? ESTIMATED_EQUATION_CROP_OCR_USD
       : ESTIMATED_FULL_PAGE_OCR_USD;
 
+  const extractPdfVisionUsage = (res: unknown) => {
+    const prov = extractOpenRouterProvenance(res);
+    const usage = (res as any)?.usage;
+    const inputTokens =
+      typeof usage?.inputTokens === "number"
+        ? usage.inputTokens
+        : typeof usage?.promptTokens === "number"
+          ? usage.promptTokens
+          : 0;
+    const outputTokens =
+      typeof usage?.outputTokens === "number"
+        ? usage.outputTokens
+        : typeof usage?.completionTokens === "number"
+          ? usage.completionTokens
+          : 0;
+    const totalTokens =
+      typeof usage?.totalTokens === "number"
+        ? usage.totalTokens
+        : inputTokens + outputTokens;
+    const safeIn = Number.isFinite(inputTokens) ? inputTokens : 0;
+    const safeOut = Number.isFinite(outputTokens) ? outputTokens : 0;
+    const safeTotal = Number.isFinite(totalTokens) ? totalTokens : safeIn + safeOut;
+    const servedModel = prov.servedModel ?? visionSlug;
+    const hasTokens = safeIn > 0 || safeOut > 0 || safeTotal > 0;
+    const estimated = hasTokens
+      ? estimateModelCostUsd(servedModel, {
+          inputTokens: safeIn,
+          outputTokens: safeOut,
+          totalTokens: safeTotal,
+        })
+      : 0;
+    const costUsd =
+      prov.costUsd > 0 ? prov.costUsd : estimated > 0 ? estimated : fallbackCost;
+    return {
+      servedModel,
+      inputTokens: safeIn,
+      outputTokens: safeOut,
+      totalTokens: safeTotal,
+      costUsd: Number(costUsd.toFixed(6)),
+    };
+  };
+
+  let result: Awaited<ReturnType<typeof generateText>>;
+  try {
+    result = await withSameSlugRetry(
+      () =>
+        traceLlmCall(
+          traceMeta,
+          () =>
+            generateText({
+              model,
+              temperature: 0,
+              maxRetries: 0,
+              experimental_telemetry: buildAiTelemetry(traceMeta),
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: prompt },
+                    { type: "image", image: imageBytes },
+                  ],
+                },
+              ],
+              abortSignal: signal,
+            }),
+          (res) => extractPdfVisionUsage(res),
+        ),
+      {
+        maxRetries: 1,
+        signal,
+        slug: visionSlug,
+      },
+    );
+    await recordSlugSuccess(visionSlug);
+  } catch (err) {
+    if (!signal?.aborted) {
+      await recordSlugFailure(visionSlug, err);
+    }
+    throw err;
+  }
+
+  const text = result.text.trim();
+  const usageInfo = extractPdfVisionUsage(result);
+
   return {
     text,
     confidence: text.length > 0 ? 0.95 : 0.0,
-    costUsd: provenance.costUsd > 0 ? provenance.costUsd : fallbackCost,
+    costUsd: usageInfo.costUsd,
   };
 };
 
