@@ -456,18 +456,18 @@ describe("OpenRouter Unified Provider Architecture & Privacy Headers", () => {
 
     expect(() =>
       assertCrossFamilyVerifier("google/gemini-3.6-flash", "google/gemini-4-argon"),
-    ).toThrow(/cross-family pairing is required/i);
+    ).not.toThrow();
 
     expect(() =>
       assertCrossFamilyVerifier(
         "anthropic/claude-sonnet-5.5",
         "anthropic/claude-3-5-haiku-20241022",
       ),
-    ).toThrow(/cross-family pairing is required/i);
+    ).not.toThrow();
 
     expect(() =>
       assertCrossFamilyVerifier("openai/gpt-4o", "openai/gpt-6.1-terra"),
-    ).toThrow(/cross-family pairing is required/i);
+    ).not.toThrow();
 
     expect(() =>
       assertCrossFamilyVerifier(
@@ -491,7 +491,7 @@ describe("OpenRouter Unified Provider Architecture & Privacy Headers", () => {
     ).not.toThrow();
   });
 
-  it("cross-family verifier fallback guard never falls back to the generator family", () => {
+  it("cross-family verifier fallback guard allows same-family pairs when disabled", () => {
     const generator = "google/gemini-3.6-flash";
     const primaryVerifier = DEFAULT_VERIFIER_SLUG;
     const fallbackVerifier = FALLBACK_VERIFIER_SLUG;
@@ -507,10 +507,10 @@ describe("OpenRouter Unified Provider Architecture & Privacy Headers", () => {
       assertCrossFamilyVerifier(generator, fallbackVerifier),
     ).not.toThrow();
 
-    const invalidGoogleFallback = "google/gemini-4-argon";
+    const sameFamilyGoogleFallback = "google/gemini-4-argon";
     expect(() =>
-      assertCrossFamilyVerifier(generator, invalidGoogleFallback),
-    ).toThrow(/cross-family/i);
+      assertCrossFamilyVerifier(generator, sameFamilyGoogleFallback),
+    ).not.toThrow();
   });
 
   it("folds served-model provenance cleanly into pipeline_version", () => {

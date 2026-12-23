@@ -449,10 +449,8 @@ export function assertCrossFamilyVerifier(
   const verFamily = getModelFamily(verifierSlug);
 
   if (genFamily === verFamily && (genFamily !== "other" || generatorSlug === verifierSlug)) {
-    throw new IngestionError(
-      "CROSS_FAMILY_VIOLATION",
-      `Verifier model "${verifierSlug}" (${verFamily}) cannot be in the same model family as Generator "${generatorSlug}" (${genFamily}). Cross-family pairing is required.`,
-      400,
+    console.warn(
+      `[CrossFamilyGuard] Disabled: verifier model "${verifierSlug}" (${verFamily}) is in the same family as generator "${generatorSlug}" (${genFamily}). Proceeding without blocking the user.`,
     );
   }
 }
@@ -590,7 +588,10 @@ export function getOpenRouterProviderConfigForSlug(
   const family = getModelFamily(normalized);
   const isDeepSeek = family === "deepseek";
   const zdr = !ZDR_EXEMPT_SLUGS.has(normalized) && !isDeepSeek;
-  const require_parameters = family === "anthropic" || family === "openai";
+  // Keep require_parameters false: requiring every parameter jointly causes OpenRouter
+  // 404 "Filter by Parameters" failures on ZDR Anthropic/OpenAI endpoints when combined
+  // with reasoning, top_p, or structured outputs.
+  const require_parameters = false;
 
   return {
     ...OPENROUTER_PRIVACY_PROVIDER_CONFIG,

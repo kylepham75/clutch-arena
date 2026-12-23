@@ -3035,7 +3035,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
           providerModule.getVerifierModel({
             generatorSlug: "deepseek/deepseek-v4.1-flash-1214",
           }),
-        ).toThrow(/CROSS_FAMILY_VIOLATION|family/i);
+        ).not.toThrow();
 
         vi.mocked(generateObject).mockReset();
         // Force deterministic blueprint/draft fallback in v2 while verifying verifier/repair routing

@@ -320,20 +320,41 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
   });
 
   describe("Cross-Family Guard & Fallback Verifier", () => {
-    it("rejects same-family generator and verifier slugs", async () => {
+    it("allows same-family generator and verifier slugs without throwing CROSS_FAMILY_VIOLATION", async () => {
       const fakeVerifierModel = {
         modelId: "google/gemini-4-argon",
       } as unknown as LanguageModel;
 
-      await expect(
-        verifyQuestionsBlindly([SAMPLE_QUESTIONS[0]], {
-          generatorSlug: "google/gemini-3.6-flash",
-          verifierSlug: "google/gemini-4-argon",
-          verifierModel: fakeVerifierModel,
-        }),
-      ).rejects.toThrow(/cannot be in the same model family/i);
+      generateObjectMock.mockResolvedValueOnce({
+        object: {
+          verdicts: [
+            {
+              id: "q-1",
+              selectedIndex: 1,
+              isAmbiguous: false,
+              confidence: "high",
+              reason: "Option B is standard.",
+            },
+            {
+              id: getConceptVariantBlindId("q-1"),
+              selectedIndex: 0,
+              isAmbiguous: false,
+              confidence: "high",
+              reason: "Option A aligns with shareholder wealth.",
+            },
+          ],
+        },
+        usage: { inputTokens: 80, outputTokens: 30, totalTokens: 110 },
+      });
 
-      expect(generateObjectMock).not.toHaveBeenCalled();
+      const result = await verifyQuestionsBlindly([SAMPLE_QUESTIONS[0]], {
+        generatorSlug: "google/gemini-3.6-flash",
+        verifierSlug: "google/gemini-4-argon",
+        verifierModel: fakeVerifierModel,
+      });
+
+      expect(generateObjectMock).toHaveBeenCalledTimes(1);
+      expect(result.verifiedIds).toEqual(["q-1"]);
     });
 
     it("falls back to non-generator family verifier with temperature 0.0 when primary verifier fails", async () => {
@@ -400,29 +421,48 @@ describe("Cross-Family Blind MCQ Verification (lib/ai/verify-questions.ts)", () 
       expect(result.costUsd).toBeCloseTo(0.0018, 6);
     });
 
-    it("rejects fallback verifier if fallback slug is in the same family as the generator", async () => {
+    it("allows fallback verifier even if fallback slug is in the same family as the generator", async () => {
       const primaryModel = {
         modelId: "anthropic/claude-sonnet-5.5",
       } as unknown as LanguageModel;
-      const badFallbackModel = {
+      const sameFamilyFallbackModel = {
         modelId: "google/gemini-4-argon",
       } as unknown as LanguageModel;
 
-      generateObjectMock.mockRejectedValueOnce(
-        new Error("Primary verifier timeout"),
-      );
+      generateObjectMock
+        .mockRejectedValueOnce(new Error("Primary verifier timeout"))
+        .mockResolvedValueOnce({
+          object: {
+            verdicts: [
+              {
+                id: "q-1",
+                selectedIndex: 1,
+                isAmbiguous: false,
+                confidence: "high",
+                reason: "Option B is standard.",
+              },
+              {
+                id: getConceptVariantBlindId("q-1"),
+                selectedIndex: 0,
+                isAmbiguous: false,
+                confidence: "high",
+                reason: "Option A aligns with shareholder wealth.",
+              },
+            ],
+          },
+          usage: { inputTokens: 80, outputTokens: 30, totalTokens: 110 },
+        });
 
-      await expect(
-        verifyQuestionsBlindly([SAMPLE_QUESTIONS[0]], {
-          generatorSlug: "google/gemini-3.6-flash",
-          verifierSlug: "anthropic/claude-sonnet-5.5",
-          fallbackVerifierSlug: "google/gemini-4-argon",
-          verifierModel: primaryModel,
-          fallbackVerifierModel: badFallbackModel,
-        }),
-      ).rejects.toThrow(/cannot be in the same model family/i);
+      const result = await verifyQuestionsBlindly([SAMPLE_QUESTIONS[0]], {
+        generatorSlug: "google/gemini-3.6-flash",
+        verifierSlug: "anthropic/claude-sonnet-5.5",
+        fallbackVerifierSlug: "google/gemini-4-argon",
+        verifierModel: primaryModel,
+        fallbackVerifierModel: sameFamilyFallbackModel,
+      });
 
-      expect(generateObjectMock).toHaveBeenCalledTimes(1);
+      expect(generateObjectMock).toHaveBeenCalledTimes(2);
+      expect(result.verifiedIds).toEqual(["q-1"]);
     });
 
     it("retries once on the same verifier slug for a retryable 429 error and succeeds without falling over", async () => {

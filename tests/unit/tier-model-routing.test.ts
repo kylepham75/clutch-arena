@@ -239,19 +239,19 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       expect(ZDR_EXEMPT_SLUGS.has("anthropic/claude-haiku-5.5")).toBe(false);
       expect(ZDR_EXEMPT_SLUGS.has("openai/gpt-5-nano")).toBe(false);
 
-      // Anthropic: ZDR true, require_parameters true, data_collection deny
+      // Anthropic: ZDR true, require_parameters false (avoids OpenRouter 404 parameter filter), data_collection deny
       for (const slug of ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5"]) {
         const cfg = getOpenRouterProviderConfigForSlug(slug);
         expect(cfg.zdr).toBe(true);
-        expect(cfg.require_parameters).toBe(true);
+        expect(cfg.require_parameters).toBe(false);
         expect(cfg.data_collection).toBe("deny");
       }
 
-      // OpenAI: ZDR true, require_parameters true, data_collection deny
+      // OpenAI: ZDR true, require_parameters false (avoids OpenRouter 404 parameter filter), data_collection deny
       for (const slug of ["openai/gpt-5-nano", "openai/gpt-4o-mini"]) {
         const cfg = getOpenRouterProviderConfigForSlug(slug);
         expect(cfg.zdr).toBe(true);
-        expect(cfg.require_parameters).toBe(true);
+        expect(cfg.require_parameters).toBe(false);
         expect(cfg.data_collection).toBe("deny");
       }
 
