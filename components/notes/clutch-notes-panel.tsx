@@ -110,6 +110,7 @@ export function ClutchNotesPanel({
   const [isCreatingQuiz, setIsCreatingQuiz] = useState(false);
   const [quizError, setQuizError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState<{
     resetsAt: string | null;
   } | null>(null);
@@ -121,6 +122,7 @@ export function ClutchNotesPanel({
   const onDrop = useCallback(
     (acceptedFiles: File[]) => {
       setError(null);
+      setErrorRequestId(null);
       setQuotaExhausted(null);
       setWarnings([]);
       setQuizError(null);
@@ -190,6 +192,7 @@ export function ClutchNotesPanel({
 
     setLoading(true);
     setError(null);
+    setErrorRequestId(null);
     setQuotaExhausted(null);
     setQuizError(null);
     setWarnings([]);
@@ -339,6 +342,13 @@ export function ClutchNotesPanel({
       }
 
       if (!res.ok || !data || !data.ok) {
+        const responseRequestId =
+          (typeof data?.requestId === "string" && data.requestId.trim()
+            ? data.requestId.trim()
+            : res.headers.get("x-request-id")?.trim()) || null;
+        if (responseRequestId) {
+          setErrorRequestId(responseRequestId);
+        }
         if (res.status === 413) {
           throw new Error(t.notes.errPayloadTooLarge);
         }
@@ -518,6 +528,13 @@ export function ClutchNotesPanel({
       }
 
       if (!res.ok || !data || !data.ok) {
+        const responseRequestId =
+          (typeof data?.requestId === "string" && data.requestId.trim()
+            ? data.requestId.trim()
+            : res.headers.get("x-request-id")?.trim()) || null;
+        if (responseRequestId) {
+          setErrorRequestId(responseRequestId);
+        }
         if (res.status === 413) {
           throw new Error(t.notes.errPayloadTooLarge);
         }
@@ -758,18 +775,62 @@ export function ClutchNotesPanel({
           )}
         </div>
 
-        {/* Optional Study Focus Input */}
+        {/* Optional Special Request Prompt Box */}
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-[#5a6452]">
-            {t.notes.focusLabel}
-          </label>
-          <input
-            type="text"
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="notes-focus-input"
+              className="text-xs font-semibold text-[#5a6452]"
+            >
+              {t.notes.focusLabel}
+            </label>
+            <span className="text-[11px] text-[#7c8574] tabular-nums">
+              {focus.length}/300
+            </span>
+          </div>
+          <textarea
+            id="notes-focus-input"
+            rows={2}
+            maxLength={300}
             value={focus}
             onChange={(e) => setFocus(e.target.value)}
             placeholder={t.notes.focusPlaceholder}
-            className="w-full px-4 py-2.5 bg-[#fafbf8] border border-[#dce1d5] rounded-xl text-xs sm:text-sm text-[#1f261b] placeholder-[#959d8e] focus:outline-none focus:border-[#e96943] focus:bg-white transition-colors"
+            className="w-full min-h-[60px] resize-y px-4 py-2.5 bg-[#fafbf8] border border-[#dce1d5] rounded-xl text-xs sm:text-sm text-[#1f261b] placeholder-[#959d8e] focus:outline-none focus:border-[#e96943] focus:bg-white transition-colors leading-snug"
           />
+          <div className="flex flex-wrap gap-1.5">
+            {Object.values(t.notes.focusPresets).map((preset) => {
+              const isActive = focus.toLowerCase().includes(preset.toLowerCase());
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setFocus((prev) => {
+                      const trimmed = prev.trim();
+                      if (trimmed.toLowerCase().includes(preset.toLowerCase())) {
+                        return trimmed
+                          .split(",")
+                          .map((part) => part.trim())
+                          .filter(
+                            (part) => part && part.toLowerCase() !== preset.toLowerCase(),
+                          )
+                          .join(", ");
+                      }
+                      const next = trimmed ? `${trimmed}, ${preset}` : preset;
+                      return next.slice(0, 300);
+                    });
+                  }}
+                  className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    isActive
+                      ? "border-[#e85d2a] bg-[#fff4ef] text-[#c2410c]"
+                      : "border-[#dce1d5] bg-[#fafbf8] text-[#5a6452] hover:border-[#e96943]/60 hover:text-[#1f261b]"
+                  }`}
+                >
+                  + {preset}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Error / Quota Exhaustion notice */}
@@ -780,7 +841,17 @@ export function ClutchNotesPanel({
           >
             <div className="flex items-start gap-3">
               <AlertCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
-              <div className="flex-1 leading-relaxed">{error}</div>
+              <div className="flex-1 leading-relaxed">
+                <div>{error}</div>
+                {errorRequestId && (
+                  <div
+                    className="mt-1 font-mono text-[11px] text-red-700/75"
+                    title={errorRequestId}
+                  >
+                    Ref: {errorRequestId.slice(0, 8)}
+                  </div>
+                )}
+              </div>
             </div>
             {quotaExhausted && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-red-200/80 pl-7">

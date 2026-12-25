@@ -1,4 +1,5 @@
 import "server-only";
+import * as Sentry from "@sentry/nextjs";
 import { createHash, randomUUID } from "node:crypto";
 import { generateQuestions } from "@/lib/ai/generate-questions";
 import {
@@ -729,6 +730,9 @@ export function createMultiIngestionHandler(
         ...result,
       });
     } catch (error) {
+      Sentry.captureException(error, {
+        tags: { route: "api/ingest/multi", requestId },
+      });
       if (ocrReserved && !ocrSettled && reservedActor) {
         try {
           await rollbackQuota({

@@ -917,6 +917,16 @@ export async function syncUserTierToCloud(
   }
 }
 
+export const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "paid"]);
+export const REVOKED_SUBSCRIPTION_STATUSES = new Set(["revoked", "refunded", "cancelled"]);
+export const TERMINAL_SUBSCRIPTION_STATUSES = [
+  "active",
+  "paid",
+  "revoked",
+  "refunded",
+  "cancelled",
+] as const;
+
 /**
  * Fetches the authoritative user tier & expiration timestamp from Supabase
  * (`user_subscriptions` and `profiles`) and overwrites any spoofed local state.
@@ -953,11 +963,19 @@ export async function fetchCloudUserTier(): Promise<{
     let isRevokedSubscription = false;
     let revokedAtMs: number | null = null;
 
-    // 1. Check latest `user_subscriptions` across statuses
-    const { data: subData, error: subErr } = await supabase
+    // 1. Check latest terminal `user_subscriptions` row (strictly ignore pending/unpaid/expired rows
+    // so opening checkout never grants paid access or shadows an active subscription/revocation).
+    const baseSubQuery = supabase
       .from("user_subscriptions")
       .select("tier, expires_at, status, created_at, updated_at")
-      .eq("user_id", user.id)
+      .eq("user_id", user.id);
+    const filteredSubQuery =
+      typeof (baseSubQuery as { in?: unknown }).in === "function"
+        ? (baseSubQuery as typeof baseSubQuery & {
+            in: (col: string, vals: readonly string[]) => typeof baseSubQuery;
+          }).in("status", TERMINAL_SUBSCRIPTION_STATUSES)
+        : baseSubQuery;
+    const { data: subData, error: subErr } = await filteredSubQuery
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -966,12 +984,8 @@ export async function fetchCloudUserTier(): Promise<{
       const subStatus =
         typeof subData.status === "string"
           ? subData.status.toLowerCase().trim()
-          : "active";
-      if (
-        subStatus === "revoked" ||
-        subStatus === "refunded" ||
-        subStatus === "cancelled"
-      ) {
+          : "";
+      if (REVOKED_SUBSCRIPTION_STATUSES.has(subStatus)) {
         isRevokedSubscription = true;
         const revIso =
           (subData as { updated_at?: string; created_at?: string }).updated_at ||
@@ -980,13 +994,14 @@ export async function fetchCloudUserTier(): Promise<{
         if (Number.isFinite(parsedRev)) {
           revokedAtMs = parsedRev;
         }
-      } else if (subData.tier) {
+      } else if (ACTIVE_SUBSCRIPTION_STATUSES.has(subStatus) && subData.tier) {
         const isSubExpired = isTierExpired(subData.expires_at);
         if (!isSubExpired) {
           cloudTier = subData.tier;
           cloudExpiresAt = subData.expires_at;
         }
       }
+      // Non-terminal statuses (e.g. "pending", "failed", "expired", "incomplete") are ignored.
     }
 
     if (!cloudTier) {

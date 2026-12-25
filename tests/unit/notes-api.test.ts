@@ -1439,8 +1439,8 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
         expect(resolveNotesCompilerSlug("writer")).toBe(NOTES_WRITER_SLUG);
       });
 
-      it("escalates writer and planner to GPT-5 Nano on attempt 1, bounded to max 1 attempt", () => {
-        expect(NOTES_ESCALATION_SLUG).toBe("openai/gpt-5-nano");
+      it("escalates writer and planner to Mistral 5 Nano on attempt 1, bounded to max 1 attempt", () => {
+        expect(NOTES_ESCALATION_SLUG).toBe("mistralai/mistral-5-nano");
         expect(NOTES_MAX_ESCALATION_ATTEMPTS).toBe(1);
 
         // Writer escalation
@@ -1486,11 +1486,11 @@ describe("Clutch Notes AI API Endpoint (/api/notes/generate)", () => {
         expect(defaultBundle.planner.slug).toBe("anthropic/claude-haiku-5.5");
         expect(defaultBundle.writer.slug).toBe("anthropic/claude-haiku-5.5");
         expect(defaultBundle.writer.escalated).toBe(false);
-        expect(defaultBundle.escalationSlug).toBe("openai/gpt-5-nano");
+        expect(defaultBundle.escalationSlug).toBe("mistralai/mistral-5-nano");
         expect(defaultBundle.maxEscalationAttempts).toBe(1);
 
         const escalatedBundle = getNotesV2RoutingBundle({ escalateWriter: true });
-        expect(escalatedBundle.writer.slug).toBe("openai/gpt-5-nano");
+        expect(escalatedBundle.writer.slug).toBe("mistralai/mistral-5-nano");
         expect(escalatedBundle.writer.escalated).toBe(true);
 
         const boundedBundle = getNotesV2RoutingBundle({

@@ -180,9 +180,9 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       ).toBe("deepseek/deepseek-v4.1-flash-1214");
       expect(
         getNoteSummarizerModel("pro", {
-          modelOverride: "openai/gpt-5-nano",
+          modelOverride: "mistralai/mistral-5-nano",
         }).modelId,
-      ).toBe("openai/gpt-5-nano");
+      ).toBe("mistralai/mistral-5-nano");
 
       // Disallowed Sonnet override falls back to Haiku 5.5
       expect(
@@ -229,15 +229,15 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       ).toThrow(/Anthropic family/i);
     });
 
-    it("routes vision for flagged pages to openai/gpt-5-nano", () => {
-      expect(DEFAULT_VISION_SLUG).toBe("openai/gpt-5-nano");
-      expect(getModelFamily(DEFAULT_VISION_SLUG)).toBe("openai");
+    it("routes vision for flagged pages to mistralai/mistral-5-nano", () => {
+      expect(DEFAULT_VISION_SLUG).toBe("mistralai/mistral-5-nano");
+      expect(getModelFamily(DEFAULT_VISION_SLUG)).toBe("other");
     });
 
     it("enforces per-slug ZDR, require_parameters, and omits reasoning on DeepSeek", () => {
       expect(ZDR_EXEMPT_SLUGS.has("deepseek/deepseek-v4.1-flash-1214")).toBe(true);
       expect(ZDR_EXEMPT_SLUGS.has("anthropic/claude-haiku-5.5")).toBe(false);
-      expect(ZDR_EXEMPT_SLUGS.has("openai/gpt-5-nano")).toBe(false);
+      expect(ZDR_EXEMPT_SLUGS.has("mistralai/mistral-5-nano")).toBe(false);
 
       // Anthropic: ZDR true, require_parameters false (avoids OpenRouter 404 parameter filter), data_collection deny
       for (const slug of ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5"]) {
@@ -247,8 +247,8 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
         expect(cfg.data_collection).toBe("deny");
       }
 
-      // OpenAI: ZDR true, require_parameters false (avoids OpenRouter 404 parameter filter), data_collection deny
-      for (const slug of ["openai/gpt-5-nano", "openai/gpt-4o-mini"]) {
+      // Mistral / OpenAI: ZDR true, require_parameters false (avoids OpenRouter 404 parameter filter), data_collection deny
+      for (const slug of ["mistralai/mistral-5-nano", "openai/gpt-4o-mini"]) {
         const cfg = getOpenRouterProviderConfigForSlug(slug);
         expect(cfg.zdr).toBe(true);
         expect(cfg.require_parameters).toBe(false);
@@ -275,10 +275,10 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       expect(dsEffortLow.reasoning).toEqual({ effort: "low" });
     });
 
-    it("getVisionModel resolves openai/gpt-5-nano, rejects unpinned slugs, and fails closed without API key", () => {
+    it("getVisionModel resolves mistralai/mistral-5-nano, rejects unpinned slugs, and fails closed without API key", () => {
       vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-mock-key");
       delete process.env.OPENROUTER_VISION_MODEL;
-      expect(getVisionModel().modelId).toBe("openai/gpt-5-nano");
+      expect(getVisionModel().modelId).toBe("mistralai/mistral-5-nano");
       expect(() => getVisionModel({ modelOverride: "openrouter/auto" })).toThrow();
 
       vi.stubEnv("OPENROUTER_API_KEY", "");
@@ -634,8 +634,8 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
         "anthropic/claude-haiku-5.5",
         "anthropic/claude-sonnet-5.5",
         "deepseek/deepseek-v4.1-flash-1214",
+        "mistralai/mistral-5-nano",
         "openai/gpt-4o-mini",
-        "openai/gpt-5-nano",
       ]);
       expect(MODEL_PRICE_TABLE["anthropic/claude-haiku-5.5"]).toEqual({
         inputPerMillion: 0.1,
@@ -651,9 +651,9 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
         inputPerMillion: 0.034,
         outputPerMillion: 0.6,
       });
-      expect(MODEL_PRICE_TABLE["openai/gpt-5-nano"]).toEqual({
-        inputPerMillion: 0.05,
-        outputPerMillion: 0.4,
+      expect(MODEL_PRICE_TABLE["mistralai/mistral-5-nano"]).toEqual({
+        inputPerMillion: 0.042,
+        outputPerMillion: 0.12,
       });
       expect(MODEL_PRICE_TABLE["openai/gpt-4o-mini"]).toEqual({
         inputPerMillion: 0.15,
@@ -911,7 +911,7 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
           fallbacks: [],
           reasoning: "low",
           maxTokens: 8_192,
-          family: "openai",
+          family: "other",
           allowFallbacks: true,
         },
         coach: {
@@ -927,7 +927,7 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
           fallbacks: [],
           reasoning: "low",
           maxTokens: 4_096,
-          family: "openai",
+          family: "other",
           allowFallbacks: true,
         },
       };
@@ -963,7 +963,7 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
 
       // Valid overrides pass
       vi.stubEnv("OPENROUTER_GENERATOR_MODEL", DEFAULT_GENERATOR_SLUG);
-      vi.stubEnv("OPENROUTER_NOTES_MODEL", "openai/gpt-5-nano");
+      vi.stubEnv("OPENROUTER_NOTES_MODEL", "mistralai/mistral-5-nano");
       vi.stubEnv("OPENROUTER_VERIFIER_MODEL", "openai/gpt-4o-mini");
       expect(validateEnvModelOverrides()).toEqual({ valid: true, errors: [] });
 
@@ -989,7 +989,7 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
       ).toBe(true);
 
       // Anthropic verifier override fails disallowAnthropic
-      vi.stubEnv("OPENROUTER_NOTES_MODEL", "openai/gpt-5-nano");
+      vi.stubEnv("OPENROUTER_NOTES_MODEL", "mistralai/mistral-5-nano");
       vi.stubEnv("OPENROUTER_VERIFIER_MODEL", "anthropic/claude-haiku-5.5");
       const verifierAnthropicResult = validateEnvModelOverrides();
       expect(verifierAnthropicResult.valid).toBe(false);

@@ -16,7 +16,9 @@
     "party:dev": "wrangler dev --port 1999",
     "party:deploy": "wrangler deploy",
     "party:types": "wrangler types",
-    "eval:live": "npx tsx --conditions=react-server scripts/eval-live.ts"
+    "eval:live": "npx tsx --conditions=react-server scripts/eval-live.ts",
+    "check:models": "npx tsx --conditions=react-server scripts/check-openrouter-models.ts",
+    "doctor": "npm run typecheck && npx vitest run tests/unit/i18n.test.ts tests/unit/party-arena-parity.test.ts tests/unit/tier-model-routing.test.ts tests/unit/quota-api.test.ts tests/unit/pricing-and-tiers.test.ts && npm run check:models"
   },
   "dependencies": {
     "@ai-sdk/google": "^2.0.0",

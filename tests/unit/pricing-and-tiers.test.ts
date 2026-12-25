@@ -673,6 +673,174 @@ describe("Cloud Tier Sync & Admin Profile Overrides", () => {
     }
   });
 
+  it("fetchCloudUserTier ignores pending checkout rows and returns contender", async () => {
+    const futureExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    mockBrowserSupabase = createMockSupabase({
+      userSubscriptions: {
+        tier: "cram_pass",
+        expires_at: futureExpiry,
+        status: "pending",
+      },
+      profiles: null,
+    });
+
+    const result = await fetchCloudUserTier();
+    expect(result.tier).toBe("contender");
+    expect(result.expiresAt).toBeNull();
+    expect(getStoredUserTier()).toBe("contender");
+  });
+
+  it("fetchCloudUserTier skips newer pending checkout rows without shadowing an active subscription", async () => {
+    const futurePendingExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const futureActiveExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const subRows = [
+      {
+        tier: "cram_pass",
+        status: "pending",
+        expires_at: futurePendingExpiry,
+        created_at: new Date().toISOString(),
+      },
+      {
+        tier: "pro",
+        status: "active",
+        expires_at: futureActiveExpiry,
+        created_at: new Date(Date.now() - 86_400_000).toISOString(),
+      },
+    ];
+
+    mockBrowserSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({
+          data: {
+            user: {
+              id: "active-user-with-pending",
+              email: "active@clutcharena.com",
+              app_metadata: {},
+              user_metadata: {},
+            },
+          },
+          error: null,
+        }),
+      },
+      from: vi.fn((table: string) => {
+        let allowedStatuses: Set<string> | null = null;
+        const chain: any = {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          in: vi.fn((col: string, vals: readonly string[]) => {
+            if (col === "status") {
+              allowedStatuses = new Set(vals.map((v) => v.toLowerCase()));
+            }
+            return chain;
+          }),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn(async () => {
+            if (table !== "user_subscriptions") return { data: null, error: null };
+            const matched = subRows.find(
+              (r) => !allowedStatuses || allowedStatuses.has(r.status.toLowerCase()),
+            );
+            return { data: matched ?? null, error: null };
+          }),
+        };
+        return chain;
+      }),
+    };
+
+    const result = await fetchCloudUserTier();
+    expect(result.tier).toBe("pro");
+    expect(result.expiresAt).toBe(futureActiveExpiry);
+    expect(getStoredUserTier()).toBe("pro");
+  });
+
+  it("verifyAuthToken ignores pending checkout rows and skips newer pending rows for active subscribers", async () => {
+    const futureExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    mockServerSupabase = createMockSupabase({
+      userSubscriptions: {
+        tier: "cram_pass",
+        expires_at: futureExpiry,
+        status: "pending",
+      },
+      profiles: null,
+    });
+
+    const pendingReq = new Request("https://clutcharena.com/api/test", {
+      headers: { authorization: "Bearer valid-token-123" },
+    });
+    const pendingAuth = await verifyAuthToken(pendingReq);
+    expect(pendingAuth.authenticated).toBe(true);
+    if (pendingAuth.authenticated) {
+      expect(pendingAuth.tier).toBe("contender");
+    }
+
+    const activeExpiry = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
+    const subRows = [
+      {
+        tier: "cram_pass",
+        status: "pending",
+        expires_at: futureExpiry,
+        created_at: new Date().toISOString(),
+      },
+      {
+        tier: "pro",
+        status: "paid",
+        expires_at: activeExpiry,
+        created_at: new Date(Date.now() - 86_400_000).toISOString(),
+      },
+    ];
+
+    mockServerSupabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({
+          data: {
+            user: {
+              id: "paid-user-with-pending",
+              email: "paid@clutcharena.com",
+              app_metadata: {},
+              user_metadata: {},
+            },
+          },
+          error: null,
+        }),
+      },
+      from: vi.fn((table: string) => {
+        let allowedStatuses: Set<string> | null = null;
+        const chain: any = {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          in: vi.fn((col: string, vals: readonly string[]) => {
+            if (col === "status") {
+              allowedStatuses = new Set(vals.map((v) => v.toLowerCase()));
+            }
+            return chain;
+          }),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn(async () => {
+            if (table !== "user_subscriptions") return { data: null, error: null };
+            const matched = subRows.find(
+              (r) => !allowedStatuses || allowedStatuses.has(r.status.toLowerCase()),
+            );
+            return { data: matched ?? null, error: null };
+          }),
+        };
+        return chain;
+      }),
+    };
+
+    const activeReq = new Request("https://clutcharena.com/api/test", {
+      headers: { authorization: "Bearer valid-token-123" },
+    });
+    const activeAuth = await verifyAuthToken(activeReq);
+    expect(activeAuth.authenticated).toBe(true);
+    if (activeAuth.authenticated) {
+      expect(activeAuth.tier).toBe("pro");
+      expect(activeAuth.tierExpiresAt).toBe(activeExpiry);
+    }
+  });
+
   it("clearStoredUserTier clears REFERRAL_STORAGE_KEY alongside tier keys", () => {
     awardReferralPass("pack_imports_3");
     expect(getStoredReferralState().unlockedRemixRuns).toBe(3);

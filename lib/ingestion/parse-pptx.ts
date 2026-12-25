@@ -148,6 +148,7 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
     const { generateObject } = await import("ai");
     const { z } = await import("zod");
     const {
+      DEFAULT_VISION_SLUG,
       getVisionModel,
       extractOpenRouterProvenance,
       estimateModelCostUsd,
@@ -178,7 +179,7 @@ export const transcribeEquationImageWithGemini: VisionMathTranscriber = async ({
 
     const model = getVisionModel();
     const visionSlug = String(
-      (model as any)?.modelId || (model as any)?.provider || "openai/gpt-5-nano",
+      (model as any)?.modelId || (model as any)?.provider || DEFAULT_VISION_SLUG,
     );
     const traceMeta = {
       role: "vision_ocr" as const,

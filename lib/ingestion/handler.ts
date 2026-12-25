@@ -864,7 +864,7 @@ export function createIngestionHandler(
       });
     } catch (error) {
       Sentry.captureException(error, {
-        tags: { route: "api/ingest" },
+        tags: { route: "api/ingest", requestId },
       });
       if (ocrReserved && !ocrSettled && reservedActor) {
         try {

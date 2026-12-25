@@ -6,6 +6,9 @@ import {
 import { getSupabaseAdminOrServerClient } from "@/lib/supabase/server-helpers";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import {
+  ACTIVE_SUBSCRIPTION_STATUSES,
+  REVOKED_SUBSCRIPTION_STATUSES,
+  TERMINAL_SUBSCRIPTION_STATUSES,
   isTierExpired,
   normalizeTier,
   resolveTierFromProfileRecord,
@@ -152,12 +155,19 @@ export async function verifyAuthToken(request: Request): Promise<AuthVerificatio
     let isRevokedSubscription = false;
     let revokedAtMs: number | null = null;
 
-    // 1. Check latest subscription record across all statuses so revocations/refunds
-    // prevent stale derived copies (profiles/user_profiles/app_metadata) from re-elevating.
-    const { data: subData } = await dbClient
+    // 1. Check latest terminal subscription record (strictly ignore pending/unpaid/expired rows
+    // so opening checkout never grants paid access or shadows an active subscription/revocation).
+    const baseSubQuery = dbClient
       .from("user_subscriptions")
       .select("tier, expires_at, status, created_at, updated_at")
-      .eq("user_id", user.id)
+      .eq("user_id", user.id);
+    const filteredSubQuery =
+      typeof (baseSubQuery as { in?: unknown }).in === "function"
+        ? (baseSubQuery as typeof baseSubQuery & {
+            in: (col: string, vals: readonly string[]) => typeof baseSubQuery;
+          }).in("status", TERMINAL_SUBSCRIPTION_STATUSES)
+        : baseSubQuery;
+    const { data: subData } = await filteredSubQuery
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -166,12 +176,8 @@ export async function verifyAuthToken(request: Request): Promise<AuthVerificatio
       const statusStr =
         typeof subData.status === "string"
           ? subData.status.toLowerCase().trim()
-          : "active";
-      if (
-        statusStr === "revoked" ||
-        statusStr === "refunded" ||
-        statusStr === "cancelled"
-      ) {
+          : "";
+      if (REVOKED_SUBSCRIPTION_STATUSES.has(statusStr)) {
         isRevokedSubscription = true;
         const revIso =
           (subData as { updated_at?: string; created_at?: string }).updated_at ||
@@ -182,15 +188,16 @@ export async function verifyAuthToken(request: Request): Promise<AuthVerificatio
             revokedAtMs = parsedRev;
           }
         }
-      } else if (subData.tier) {
+      } else if (ACTIVE_SUBSCRIPTION_STATUSES.has(statusStr) && subData.tier) {
         const isSubExpired = isTierExpired(subData.expires_at);
         if (!isSubExpired) {
           resolvedTier = normalizeTier(subData.tier);
           resolvedExpiresAt = subData.expires_at ?? null;
         }
-        // If status === "active" has elapsed/expired, allow fallback to profiles so an
+        // If status === "active"/"paid" has elapsed/expired, allow fallback to profiles so an
         // admin grant on profiles is not shadowed by an old expired subscription.
       }
+      // Non-terminal statuses (e.g. "pending", "failed", "expired", "incomplete") are ignored.
     }
 
     let hasDbProfile = false;

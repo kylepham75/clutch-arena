@@ -1,5 +1,6 @@
 import "@/lib/polyfills/pdf-node-polyfills";
 import { NextRequest } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { createHash, randomUUID } from "node:crypto";
 import { verifyNotesAccess } from "@/lib/auth/notes-guard";
 import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
@@ -160,8 +161,16 @@ export async function POST(request: NextRequest) {
   const timeout = new AbortController();
   const signal = AbortSignal.any([request.signal, timeout.signal]);
   let latestQuotaSummary: ClientQuotaSummary | undefined;
-  const jsonResponse = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-    Response.json(body, {
+  const jsonResponse = (body: unknown, status = 200, headers: Record<string, string> = {}) => {
+    const payload =
+      body &&
+      typeof body === "object" &&
+      !Array.isArray(body) &&
+      (body as { ok?: unknown }).ok === false &&
+      !("requestId" in body)
+        ? { ...(body as Record<string, unknown>), requestId }
+        : body;
+    return Response.json(payload, {
       status,
       headers: {
         "Cache-Control": "no-store",
@@ -169,6 +178,7 @@ export async function POST(request: NextRequest) {
         ...headers,
       },
     });
+  };
 
   try {
     // 1. Origin verification
@@ -972,6 +982,9 @@ export async function POST(request: NextRequest) {
 
     if (error instanceof IngestionError) {
       if (error.status >= 500) {
+        Sentry.captureException(error, {
+          tags: { route: "api/notes/generate", requestId },
+        });
         console.error("[ClutchNotesAPI] Internal ingestion error:", error);
       }
       const message =
@@ -992,6 +1005,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    Sentry.captureException(error, {
+      tags: { route: "api/notes/generate", requestId },
+    });
     console.error("[ClutchNotesAPI] Internal error:", error);
     return jsonResponse(
       {

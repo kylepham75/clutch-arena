@@ -15,12 +15,12 @@ export const PRIORITY_GENERATOR_SLUG = "anthropic/claude-sonnet-5.5";
 
 export const DEFAULT_VERIFIER_SLUG = "deepseek/deepseek-v4.1-flash-1214";
 export const FALLBACK_VERIFIER_SLUG = "openai/gpt-4o-mini";
-export const DEFAULT_VISION_SLUG = "openai/gpt-5-nano";
+export const DEFAULT_VISION_SLUG = "mistralai/mistral-5-nano";
 
 export const ZDR_EXEMPT_SLUGS = new Set<string>([DEFAULT_VERIFIER_SLUG]);
 
 export const DEFAULT_NOTES_GENERATOR_SLUG = DEFAULT_GENERATOR_SLUG;
-export const NOTES_FALLBACK_SLUG = "openai/gpt-5-nano";
+export const NOTES_FALLBACK_SLUG = "mistralai/mistral-5-nano";
 export const ALLOWED_NOTES_SLUGS = [
   DEFAULT_NOTES_GENERATOR_SLUG,
   DEFAULT_VERIFIER_SLUG,
@@ -103,9 +103,9 @@ export const MODEL_PRICE_TABLE: Record<string, ModelPriceEntry> = {
     inputPerMillion: 0.034,
     outputPerMillion: 0.6,
   },
-  "openai/gpt-5-nano": {
-    inputPerMillion: 0.05,
-    outputPerMillion: 0.4,
+  "mistralai/mistral-5-nano": {
+    inputPerMillion: 0.042,
+    outputPerMillion: 0.12,
   },
   "openai/gpt-4o-mini": {
     inputPerMillion: 0.15,
@@ -912,7 +912,7 @@ export const MODEL_ROUTES: Record<ModelRouteRole, ModelRouteEntry> =
       fallbacks: [],
       reasoning: "low",
       maxTokens: 8_192,
-      family: "openai",
+      family: "other",
       restrictedSlugs: [...ALLOWED_NOTES_SLUGS],
     },
     coach: {
@@ -930,7 +930,7 @@ export const MODEL_ROUTES: Record<ModelRouteRole, ModelRouteEntry> =
       fallbacks: [],
       reasoning: "low",
       maxTokens: 4_096,
-      family: "openai",
+      family: "other",
       envOverrides: ["OPENROUTER_VISION_MODEL"],
     },
   });

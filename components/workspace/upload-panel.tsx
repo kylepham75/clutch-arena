@@ -218,6 +218,7 @@ export function UploadPanel({
     code: string;
     message: string;
     quota?: ClientQuotaSummary | null;
+    requestId?: string;
   } | null>(null);
   const [previewResult, setPreviewResult] = useState<ParsedDocument | null>(null);
   const [generatedResult, setGeneratedResult] = useState<GenerationResult | null>(null);
@@ -457,6 +458,11 @@ export function UploadPanel({
         void refreshQuota();
       }
 
+      const responseRequestId =
+        (typeof data?.requestId === "string" && data.requestId.trim()
+          ? data.requestId.trim()
+          : res.headers.get("x-request-id")?.trim()) || undefined;
+
       if (!res.ok || !data || !data.ok) {
         if (
           !user &&
@@ -473,27 +479,33 @@ export function UploadPanel({
             code: "AUTH_REQUIRED",
             message: data?.error?.message || t.upload.guestLimitError,
             quota: null,
+            requestId: responseRequestId,
           });
           return;
         }
 
         if (res.status === 413) {
-          throw new Error(
+          const err413: any = new Error(
             siteLang === "vi"
               ? "Tệp vượt quá giới hạn tải lên (4.5 MB). Vui lòng nén bớt hình ảnh trong slide hoặc chia nhỏ tệp."
               : "File exceeds server upload limit (4.5 MB). Please compress images in your slides or split the file.",
           );
+          err413.requestId = responseRequestId;
+          throw err413;
         }
         if (res.status === 504) {
-          throw new Error(
+          const err504: any = new Error(
             siteLang === "vi"
               ? "Máy chủ phản hồi quá lâu (Gateway Timeout). Vui lòng thử lại với ít câu hỏi hoặc slide hơn."
               : "Server response timed out (Gateway Timeout). Please retry with fewer questions or slides.",
           );
+          err504.requestId = responseRequestId;
+          throw err504;
         }
         const customErr: any = new Error(data?.error?.message || t.upload.genericIngestError);
         customErr.code = data?.error?.code;
         customErr.quota = (data?.quota as ClientQuotaSummary | undefined) ?? null;
+        customErr.requestId = responseRequestId;
         throw customErr;
       }
 
@@ -519,6 +531,7 @@ export function UploadPanel({
           code: err.code || "INGEST_ERROR",
           message: err.message || t.upload.genericIngestError,
           quota: err.quota ?? null,
+          requestId: err.requestId,
         });
       }
     } finally {
@@ -788,16 +801,55 @@ export function UploadPanel({
             </div>
 
             <div className="option-field option-field-full">
-              <label htmlFor="focus-input">{t.upload.focus}</label>
-              <input
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="focus-input">{t.upload.focus}</label>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {focus.length}/300
+                </span>
+              </div>
+              <textarea
                 id="focus-input"
-                type="text"
-                maxLength={1000}
+                rows={2}
+                maxLength={300}
                 placeholder={t.upload.focusPlaceholder}
                 value={focus}
                 onChange={(e) => setFocus(e.target.value)}
-                className="text-input"
+                className="text-input min-h-[60px] resize-y py-2 leading-snug"
               />
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {Object.values(t.upload.focusPresets).map((preset) => {
+                  const isActive = focus.toLowerCase().includes(preset.toLowerCase());
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setFocus((prev) => {
+                          const trimmed = prev.trim();
+                          if (trimmed.toLowerCase().includes(preset.toLowerCase())) {
+                            return trimmed
+                              .split(",")
+                              .map((part) => part.trim())
+                              .filter(
+                                (part) => part && part.toLowerCase() !== preset.toLowerCase(),
+                              )
+                              .join(", ");
+                          }
+                          const next = trimmed ? `${trimmed}, ${preset}` : preset;
+                          return next.slice(0, 300);
+                        });
+                      }}
+                      className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        isActive
+                          ? "border-[#e85d2a] bg-[#fff4ef] text-[#c2410c] dark:bg-[#e85d2a]/20 dark:text-[#ffb499]"
+                          : "border-[#dce1d5] bg-[#fafbf8] text-[#5a6452] hover:border-[#e85d2a]/50 hover:text-[#1f261b] dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+                      }`}
+                    >
+                      + {preset}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -887,6 +939,14 @@ export function UploadPanel({
               {error.code === "AI_NOT_CONFIGURED" && (
                 <small className="block mt-1 text-xs">
                   {t.upload.apiTip}
+                </small>
+              )}
+              {error.requestId && (
+                <small
+                  className="block mt-1.5 font-mono text-[11px] opacity-70"
+                  title={error.requestId}
+                >
+                  Ref: {error.requestId.slice(0, 8)}
                 </small>
               )}
             </div>

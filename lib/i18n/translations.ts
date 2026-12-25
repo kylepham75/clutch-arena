@@ -237,6 +237,12 @@ export interface TranslationDict {
     langVi: string;
     focus: string;
     focusPlaceholder: string;
+    focusPresets: {
+      formulas: string;
+      traps: string;
+      shortExplanations: string;
+      chapterOnly: string;
+    };
     generateBtn: string;
     generatePackDesc: string;
     previewBtn: string;
@@ -631,6 +637,12 @@ export interface TranslationDict {
     lockedNotice: string;
     focusLabel: string;
     focusPlaceholder: string;
+    focusPresets: {
+      ultraShort: string;
+      formulasOnly: string;
+      compare: string;
+      checklist: string;
+    };
     loadSampleBtn: string;
     synthesizeBtn: string;
     showcaseEyebrow: string;
@@ -1266,8 +1278,14 @@ export const translations: Record<Language, TranslationDict> = {
       docLanguage: "Explanation Language",
       langEn: "English",
       langVi: "Tiếng Việt",
-      focus: "Focus (Optional)",
-      focusPlaceholder: "e.g. Chapter 4, formulas...",
+      focus: "Any special request? (Optional)",
+      focusPlaceholder: "e.g. Focus on Chapter 4 formulas, exam traps, short explanations...",
+      focusPresets: {
+        formulas: "Focus on formulas",
+        traps: "Exam traps",
+        shortExplanations: "Short explanations",
+        chapterOnly: "Chapter X only",
+      },
       generateBtn: "Generate Quiz",
       generatePackDesc: "Create questions with AI",
       previewBtn: "Preview Only",
@@ -1660,8 +1678,14 @@ export const translations: Record<Language, TranslationDict> = {
       dropTitle: "Drop slide deck here or click to browse",
       dropDesc: ".pdf or .pptx · Max 25MB",
       lockedNotice: "Free accounts include a 1-section teaser. Upgrade to Cram Pass or Pro for full-deck synthesis & PDF export.",
-      focusLabel: "Focus topic (optional)",
-      focusPlaceholder: "e.g. Gordon Growth Model, DDM...",
+      focusLabel: "Any special request? (Optional)",
+      focusPlaceholder: "e.g. Short bullet points, formulas only, Chapter 4...",
+      focusPresets: {
+        ultraShort: "Short bullets",
+        formulasOnly: "Formulas only",
+        compare: "Compare concepts",
+        checklist: "Exam checklist",
+      },
       loadSampleBtn: "Load Sample (27 Slides)",
       synthesizeBtn: "Generate Notes",
       showcaseEyebrow: "Before / After",
@@ -2296,8 +2320,14 @@ export const translations: Record<Language, TranslationDict> = {
       docLanguage: "Ngôn ngữ giải thích",
       langEn: "Tiếng Anh (English)",
       langVi: "Tiếng Việt",
-      focus: "Trọng tâm (Tùy chọn)",
-      focusPlaceholder: "VD: Chương 4, công thức...",
+      focus: "Yêu cầu đặc biệt? (Tùy chọn)",
+      focusPlaceholder: "VD: Tập trung công thức chương 4, bẫy đề thi, giải thích ngắn gọn...",
+      focusPresets: {
+        formulas: "Tập trung công thức",
+        traps: "Bẫy đề thi",
+        shortExplanations: "Giải thích ngắn gọn",
+        chapterOnly: "Chỉ chương X",
+      },
       generateBtn: "Tạo bộ đề",
       generatePackDesc: "Tạo câu hỏi bằng AI",
       previewBtn: "Xem trước",
@@ -2690,8 +2720,14 @@ export const translations: Record<Language, TranslationDict> = {
       dropTitle: "Kéo thả hoặc chọn file slide",
       dropDesc: ".pdf hoặc .pptx · Tối đa 25MB",
       lockedNotice: "Tài khoản miễn phí hỗ trợ tóm tắt 1 mục. Nâng cấp Vé Ôn Thi hoặc Pro để mở khóa trọn bộ slide & xuất PDF.",
-      focusLabel: "Trọng tâm (tùy chọn)",
-      focusPlaceholder: "VD: Mô hình Gordon, DDM...",
+      focusLabel: "Yêu cầu đặc biệt? (Tùy chọn)",
+      focusPlaceholder: "VD: Gạch đầu dòng ngắn, chỉ công thức, chương 4...",
+      focusPresets: {
+        ultraShort: "Gạch đầu dòng ngắn",
+        formulasOnly: "Chỉ công thức",
+        compare: "So sánh khái niệm",
+        checklist: "Checklist ôn thi",
+      },
       loadSampleBtn: "Xem bản mẫu (27 Slide)",
       synthesizeBtn: "Tạo tóm tắt",
       showcaseEyebrow: "Trước / Sau",

@@ -248,7 +248,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
 
     // 5. RADICAL CONCISENESS & LIGHT PROSE
     expect(CLUTCH_NOTES_SYSTEM_PROMPT).toContain("5. RADICAL CONCISENESS & LIGHT PROSE:");
-    expect(CLUTCH_NOTES_SYSTEM_PROMPT).toContain("5–15 words each");
+    expect(CLUTCH_NOTES_SYSTEM_PROMPT).toContain("3–5 word bullets");
     expect(CLUTCH_NOTES_SYSTEM_PROMPT).toContain("No multi-sentence academic paragraphs.");
 
     // 6. TOPIC-DERIVED HIERARCHY (TYPICALLY 3–6 SECTIONS):
@@ -2179,7 +2179,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
       ).toBe("none");
       expect(
         getSafeOpenRouterReasoningEffort({
-          modelId: "openai/gpt-5-nano",
+          modelId: "mistralai/mistral-5-nano",
         }),
       ).toBe("none");
 
@@ -2647,7 +2647,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
         tag: "writer",
       } as any;
       const escalationModel = {
-        modelId: "openai/gpt-5-nano",
+        modelId: "mistralai/mistral-5-nano",
         tag: "escalation",
       } as any;
 
@@ -2723,7 +2723,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
             },
             usage: { totalTokens: 120 },
             providerMetadata: { openrouter: { usage: { cost: 0.0005 } } },
-            response: { modelId: "openai/gpt-5-nano" },
+            response: { modelId: "mistralai/mistral-5-nano" },
           } as any;
         }
 
@@ -2786,16 +2786,16 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
       expect(observedCalls).toEqual([
         { tag: "extractor", modelId: "deepseek/deepseek-v4.1-flash-1214", phase: "extractor" },
         { tag: "planner", modelId: "anthropic/claude-haiku-5.5", phase: "planner" },
-        { tag: "escalation", modelId: "openai/gpt-5-nano", phase: "planner" },
+        { tag: "escalation", modelId: "mistralai/mistral-5-nano", phase: "planner" },
         { tag: "writer", modelId: "anthropic/claude-haiku-5.5", phase: "writer" },
-        { tag: "escalation", modelId: "openai/gpt-5-nano", phase: "writer" },
+        { tag: "escalation", modelId: "mistralai/mistral-5-nano", phase: "writer" },
       ]);
       expect(compiled.placedFormulaIds).toContain("F1");
       expect(onTelemetry).toHaveBeenCalledWith(
         expect.objectContaining({
           totalTokens: 400,
           costUsd: 0.0015,
-          servedModel: "openai/gpt-5-nano",
+          servedModel: "mistralai/mistral-5-nano",
         }),
       );
     });
@@ -2820,7 +2820,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
         tag: "critic",
       } as any;
       const escalationModel = {
-        modelId: "openai/gpt-5-nano",
+        modelId: "mistralai/mistral-5-nano",
         tag: "escalation",
       } as any;
 
@@ -2963,7 +2963,7 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
           expect.objectContaining({
             totalTokens: 400,
             costUsd: 0.004,
-            servedModel: "openai/gpt-5-nano",
+            servedModel: "mistralai/mistral-5-nano",
           }),
         );
 
@@ -3065,12 +3065,12 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
           ],
           formulaLedger: ledger,
           useCompilerV2: true,
-          modelOverride: { modelId: "openai/gpt-5-nano" } as any,
+          modelOverride: { modelId: "mistralai/mistral-5-nano" } as any,
           maxRepairAttempts: 1,
         });
 
         expect(verifierSpy).toHaveBeenCalledWith({
-          generatorSlug: "openai/gpt-5-nano",
+          generatorSlug: "mistralai/mistral-5-nano",
         });
         expect(verifierSpy.mock.calls[0][0]).not.toHaveProperty("allowSameFamily", true);
 
@@ -3135,12 +3135,12 @@ describe("Clutch Notes AI Schema & Prompt Verification", () => {
           ],
           formulaLedger: ledger,
           useCompilerV2: false,
-          modelOverride: { modelId: "openai/gpt-5-nano" } as any,
+          modelOverride: { modelId: "mistralai/mistral-5-nano" } as any,
           maxRepairAttempts: 1,
         });
 
         expect(verifierSpy).toHaveBeenCalledWith({
-          generatorSlug: "openai/gpt-5-nano",
+          generatorSlug: "mistralai/mistral-5-nano",
         });
         expect(verifierSpy.mock.calls[0][0]).not.toHaveProperty("allowSameFamily", true);
 

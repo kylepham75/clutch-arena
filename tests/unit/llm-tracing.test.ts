@@ -366,7 +366,7 @@ describe("lib/ai/tracing", () => {
         },
       );
       const fallbackModel = makeMockLanguageModel(
-        "openai/gpt-5-nano",
+        "mistralai/mistral-5-nano",
         async () => ({
           content: [{ type: "text", text: JSON.stringify(rawOutput) }],
           finishReason: "stop",
@@ -376,7 +376,7 @@ describe("lib/ai/tracing", () => {
       );
 
       openRouterModelOverride.current = (slug) =>
-        slug === "openai/gpt-5-nano" ? fallbackModel : null;
+        slug === "mistralai/mistral-5-nano" ? fallbackModel : null;
 
       const result = await generateQuestions(
         doc,
@@ -399,7 +399,7 @@ describe("lib/ai/tracing", () => {
       });
       expect(spans[1]).toMatchObject({
         role: "quiz_generator",
-        slug: "openai/gpt-5-nano",
+        slug: "mistralai/mistral-5-nano",
         attempt: 2,
         failoverReason: "BAD_REQUEST",
         ok: true,

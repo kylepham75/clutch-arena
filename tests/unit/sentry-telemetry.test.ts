@@ -135,7 +135,10 @@ describe("Sentry Telemetry & Exception Tracking", () => {
       expect(response.status).toBe(500);
 
       expect(captureExceptionMock).toHaveBeenCalledWith(parseError, {
-        tags: { route: "api/ingest" },
+        tags: expect.objectContaining({
+          route: "api/ingest",
+          requestId: expect.any(String),
+        }),
       });
     });
   });
