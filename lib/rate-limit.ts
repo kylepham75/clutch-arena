@@ -1488,10 +1488,11 @@ export function computeRollingQuotaSnapshot(
   // Primary bar tracks the 24h window (or 72h for free contender), capped by weekly/cycle only when their remaining USD is tighter than the 24h window
   const primaryRatio = windowBudgetUsd > 0 ? effectiveRemainingUsd / windowBudgetUsd : 0;
   const rawRemainingPct = Math.round(primaryRatio * 100);
+  const hasPrimarySpend = effectiveRemainingUsd < windowBudgetUsd - 1e-6;
   const remainingPct =
     effectiveRemainingUsd <= 0.0005
       ? 0
-      : Math.max(1, Math.min(100, rawRemainingPct));
+      : Math.max(1, Math.min(hasPrimarySpend ? 99 : 100, rawRemainingPct));
   const usedPct = 100 - remainingPct;
 
   // Weekly/guard bar tracks the 7d (168h) paid / 30d (720h) free limit, shown in the Profile dialog
@@ -1501,10 +1502,11 @@ export function computeRollingQuotaSnapshot(
       : guardRemainingUsd;
   const weeklyRatio = guardBudgetUsd > 0 ? weeklyEffectiveRemainingUsd / guardBudgetUsd : 0;
   const weeklyRawRemainingPct = Math.round(weeklyRatio * 100);
+  const hasWeeklySpend = weeklyEffectiveRemainingUsd < guardBudgetUsd - 1e-6;
   const weeklyRemainingPct =
     weeklyEffectiveRemainingUsd <= 0.0005
       ? 0
-      : Math.max(1, Math.min(100, weeklyRawRemainingPct));
+      : Math.max(1, Math.min(hasWeeklySpend ? 99 : 100, weeklyRawRemainingPct));
   const weeklyUsedPct = 100 - weeklyRemainingPct;
   const weeklyResetsAt = new Date(effectiveWeeklyResetMs).toISOString();
   const weeklyWindowHours = cfg.guardWindowHours;
@@ -1559,6 +1561,13 @@ export function computeRollingQuotaSnapshot(
 const SANDBOX_CEILING_EPSILON = 0.001;
 const SANDBOX_COGS_CAP_USD = 0.05;
 const KNOWN_TIER_COGS_CEILINGS = [0.08, 0.25, 0.85, 1.5];
+const TIER_RANK: Record<UserTier, number> = {
+  contender: 0,
+  cram_pass: 1,
+  pro_monthly: 2,
+  pro: 3,
+  tutor: 4,
+};
 
 function isStalePriorTierCeiling(
   rawCeiling: number,
@@ -1585,7 +1594,7 @@ function refreshLedgerRollover(
   currentTier: UserTier,
   region: BillingRegion = "VN",
   nowMs: number = Date.now(),
-): UserQuotaLedger {
+): { ledger: UserQuotaLedger; changed: boolean } {
   const nowIso = new Date(nowMs).toISOString();
   const today = nowIso.slice(0, 10);
   const cfg = (TIER_LIMITS[currentTier] ?? TIER_LIMITS.contender).rollingQuota;
@@ -1636,15 +1645,19 @@ function refreshLedgerRollover(
   }
 
   if (ledger.tier !== currentTier) {
+    const isUpgrade =
+      (TIER_RANK[currentTier] ?? 0) > (TIER_RANK[ledger.tier] ?? 0);
     ledger.tier = currentTier;
     ledger.cogsCeilingUsd = getRegionalCogsCeiling(currentTier, region);
-    ledger.windowStartedAt = nowIso;
-    ledger.windowSpentUsd = 0;
-    ledger.windowReservedUsd = 0;
-    ledger.weeklyStartedAt = nowIso;
-    ledger.weeklySpentUsd = 0;
-    ledger.weeklyReservedUsd = 0;
-    ledger.cogsReservedUsd = 0;
+    if (isUpgrade) {
+      ledger.windowStartedAt = nowIso;
+      ledger.windowSpentUsd = 0;
+      ledger.windowReservedUsd = 0;
+      ledger.weeklyStartedAt = nowIso;
+      ledger.weeklySpentUsd = 0;
+      ledger.weeklyReservedUsd = 0;
+      ledger.cogsReservedUsd = 0;
+    }
     changed = true;
   } else if (
     isStalePriorTierCeiling(
@@ -1661,7 +1674,7 @@ function refreshLedgerRollover(
   if (changed) {
     ledger.updatedAt = nowIso;
   }
-  return ledger;
+  return { ledger, changed };
 }
 
 export async function getUserQuotaLedger(
@@ -1690,14 +1703,23 @@ export async function getUserQuotaLedger(
     nowMs - recordedAt > USER_QUOTA_MEM_TTL_MS;
 
   if (existing && !isStaleInProd) {
-    const refreshed = refreshLedgerRollover(existing, userTier, region, nowMs);
-    setBoundedMapEntry(
-      userQuotaMemoryStore,
-      actorKey,
-      refreshed,
-      MAX_USER_QUOTA_LEDGER_ENTRIES,
+    const { ledger: refreshed, changed } = refreshLedgerRollover(
+      existing,
+      userTier,
+      region,
+      nowMs,
     );
-    userQuotaMemoryTimestamps.set(actorKey, nowMs);
+    if (changed) {
+      await saveUserQuotaLedger(refreshed, nowMs);
+    } else {
+      setBoundedMapEntry(
+        userQuotaMemoryStore,
+        actorKey,
+        refreshed,
+        MAX_USER_QUOTA_LEDGER_ENTRIES,
+      );
+      userQuotaMemoryTimestamps.set(actorKey, nowMs);
+    }
     return refreshed;
   }
 
@@ -1710,14 +1732,23 @@ export async function getUserQuotaLedger(
         if (isStalePriorTierCeiling(Number(parsed.cogsCeilingUsd), effectiveCeiling)) {
           parsed.cogsCeilingUsd = effectiveCeiling;
         }
-        const refreshed = refreshLedgerRollover(parsed, userTier, region, nowMs);
-        setBoundedMapEntry(
-          userQuotaMemoryStore,
-          actorKey,
-          refreshed,
-          MAX_USER_QUOTA_LEDGER_ENTRIES,
+        const { ledger: refreshed, changed } = refreshLedgerRollover(
+          parsed,
+          userTier,
+          region,
+          nowMs,
         );
-        userQuotaMemoryTimestamps.set(actorKey, nowMs);
+        if (changed) {
+          await saveUserQuotaLedger(refreshed, nowMs);
+        } else {
+          setBoundedMapEntry(
+            userQuotaMemoryStore,
+            actorKey,
+            refreshed,
+            MAX_USER_QUOTA_LEDGER_ENTRIES,
+          );
+          userQuotaMemoryTimestamps.set(actorKey, nowMs);
+        }
         return refreshed;
       }
     } catch {
@@ -1773,14 +1804,23 @@ export async function getUserQuotaLedger(
             unlockedDecks: (data.unlocked_decks as Record<string, UnlockedDeckRecord>) ?? {},
             updatedAt: data.updated_at,
           };
-          const refreshed = refreshLedgerRollover(parsed, userTier, region, nowMs);
-          setBoundedMapEntry(
-            userQuotaMemoryStore,
-            actorKey,
-            refreshed,
-            MAX_USER_QUOTA_LEDGER_ENTRIES,
+          const { ledger: refreshed, changed } = refreshLedgerRollover(
+            parsed,
+            userTier,
+            region,
+            nowMs,
           );
-          userQuotaMemoryTimestamps.set(actorKey, nowMs);
+          if (changed) {
+            await saveUserQuotaLedger(refreshed, nowMs);
+          } else {
+            setBoundedMapEntry(
+              userQuotaMemoryStore,
+              actorKey,
+              refreshed,
+              MAX_USER_QUOTA_LEDGER_ENTRIES,
+            );
+            userQuotaMemoryTimestamps.set(actorKey, nowMs);
+          }
           return refreshed;
         }
       }
@@ -1914,12 +1954,15 @@ export async function markGuestTrialUsedForIp(
   });
 }
 
-export async function saveUserQuotaLedger(ledger: UserQuotaLedger): Promise<void> {
+export async function saveUserQuotaLedger(
+  ledger: UserQuotaLedger,
+  nowMs: number = Date.now(),
+): Promise<void> {
   const actorKey = resolveActorKey(ledger.userId);
   ledger.userId = actorKey;
   ledger.decksGeneratedCount = ledger.deckCreditsUsed;
   ledger.estimatedCogsUsd = ledger.cogsSpentUsd;
-  ledger.updatedAt = new Date().toISOString();
+  ledger.updatedAt = new Date(nowMs).toISOString();
 
   setBoundedMapEntry(
     userQuotaMemoryStore,
@@ -1930,7 +1973,7 @@ export async function saveUserQuotaLedger(ledger: UserQuotaLedger): Promise<void
     },
     MAX_USER_QUOTA_LEDGER_ENTRIES,
   );
-  userQuotaMemoryTimestamps.set(actorKey, Date.now());
+  userQuotaMemoryTimestamps.set(actorKey, nowMs);
 
   if (redis) {
     try {
@@ -1950,11 +1993,9 @@ export async function saveUserQuotaLedger(ledger: UserQuotaLedger): Promise<void
           user_id: actorKey,
           tier: ledger.tier,
           cogs_spent_usd: ledger.cogsSpentUsd,
-          estimated_cogs_usd: ledger.cogsSpentUsd,
           cogs_reserved_usd: ledger.cogsReservedUsd,
           cogs_ceiling_usd: ledger.cogsCeilingUsd,
           deck_credits_used: ledger.deckCreditsUsed,
-          decks_generated_count: ledger.deckCreditsUsed,
           deck_credits_limit: ledger.deckCreditsLimit,
           daily_burst_used: ledger.dailyBurstUsed,
           daily_burst_date: ledger.dailyBurstDate,
@@ -1974,11 +2015,19 @@ export async function saveUserQuotaLedger(ledger: UserQuotaLedger): Promise<void
           .from("user_quota_ledgers")
           .upsert(fullPayload);
         if (upsertErr) {
-          await supabase.from("user_quota_ledgers").upsert(legacyPayload);
+          const { error: fallbackErr } = await supabase
+            .from("user_quota_ledgers")
+            .upsert(legacyPayload);
+          if (fallbackErr) {
+            console.warn(
+              "[QuotaLedger] Supabase upsert failed:",
+              fallbackErr.message ?? upsertErr.message,
+            );
+          }
         }
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn("[QuotaLedger] Supabase upsert error:", err);
     }
   }
 }

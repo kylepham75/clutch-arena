@@ -562,5 +562,85 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
       expect(regenRetry.isRegeneration).toBe(true);
       expect(toClientQuota(regenRetry.quota)).not.toHaveProperty("windowBudgetUsd");
     });
+
+    it("preserves spend and window timestamps on tier downgrade, but resets them on upgrade", async () => {
+      const userId = "downgrade-preserve-user";
+      const initialStartMs = BASE_NOW - 2 * 3_600_000;
+      const initialStartIso = new Date(initialStartMs).toISOString();
+
+      const paidLedger = await getUserQuotaLedger(userId, "cram_pass", "VN", initialStartMs);
+      paidLedger.windowSpentUsd = 0.05;
+      paidLedger.weeklySpentUsd = 0.05;
+      paidLedger.cogsSpentUsd = 0.05;
+      paidLedger.windowStartedAt = initialStartIso;
+      paidLedger.weeklyStartedAt = initialStartIso;
+      await saveUserQuotaLedger(paidLedger, initialStartMs);
+
+      // Downgrade cram_pass -> contender must preserve spend and timestamps
+      const downgraded = await getUserQuotaLedger(userId, "contender", "VN", BASE_NOW);
+      expect(downgraded.tier).toBe("contender");
+      expect(downgraded.windowSpentUsd).toBe(0.05);
+      expect(downgraded.weeklySpentUsd).toBe(0.05);
+      expect(downgraded.windowStartedAt).toBe(initialStartIso);
+      expect(downgraded.weeklyStartedAt).toBe(initialStartIso);
+
+      // Subsequent read must not re-reset timestamps
+      const afterRead = await getRollingQuotaSnapshot(userId, "contender", "VN", BASE_NOW + 60_000);
+      expect(afterRead.remainingPct).toBeLessThan(100);
+      expect(afterRead.weeklyRemainingPct).toBeLessThan(100);
+
+      // Upgrade contender -> cram_pass must reset both windows cleanly
+      const upgraded = await getUserQuotaLedger(userId, "cram_pass", "VN", BASE_NOW + 120_000);
+      expect(upgraded.tier).toBe("cram_pass");
+      expect(upgraded.windowSpentUsd).toBe(0);
+      expect(upgraded.weeklySpentUsd).toBe(0);
+      expect(upgraded.windowStartedAt).toBe(new Date(BASE_NOW + 120_000).toISOString());
+      expect(upgraded.weeklyStartedAt).toBe(new Date(BASE_NOW + 120_000).toISOString());
+    });
+
+    it("caps remainingPct and weeklyRemainingPct at 99% when small spend is non-zero", async () => {
+      const userId = "small-spend-rounding-user";
+      const ledger = await getUserQuotaLedger(userId, "contender", "VN", BASE_NOW);
+      // $0.001 is <0.5% of the $0.32 30d guard budget (would round to 100% without cap)
+      ledger.windowSpentUsd = 0.001;
+      ledger.weeklySpentUsd = 0.001;
+      ledger.cogsSpentUsd = 0.001;
+      await saveUserQuotaLedger(ledger, BASE_NOW);
+
+      const snap = await getRollingQuotaSnapshot(userId, "contender", "VN", BASE_NOW);
+      expect(snap.remainingPct).toBeLessThanOrEqual(99);
+      expect(snap.weeklyRemainingPct).toBe(99);
+      expect(snap.weeklyUsedPct).toBe(1);
+    });
+
+    it("omits non-existent estimated_cogs_usd and decks_generated_count columns in Supabase upserts", async () => {
+      const upsertedPayloads: any[] = [];
+      mockServerSupabase = {
+        from: (table: string) => {
+          if (table === "user_quota_ledgers") {
+            return {
+              upsert: async (payload: any) => {
+                upsertedPayloads.push(payload);
+                return { error: null };
+              },
+            };
+          }
+          return {
+            upsert: async () => ({ error: null }),
+          };
+        },
+      };
+
+      const ledger = await getUserQuotaLedger("supabase-cols-user", "contender", "VN", BASE_NOW);
+      ledger.cogsSpentUsd = 0.02;
+      ledger.deckCreditsUsed = 1;
+      await saveUserQuotaLedger(ledger, BASE_NOW);
+
+      expect(upsertedPayloads.length).toBe(1);
+      expect(upsertedPayloads[0]).not.toHaveProperty("estimated_cogs_usd");
+      expect(upsertedPayloads[0]).not.toHaveProperty("decks_generated_count");
+      expect(upsertedPayloads[0].cogs_spent_usd).toBe(0.02);
+      expect(upsertedPayloads[0].deck_credits_used).toBe(1);
+    });
   });
 });
