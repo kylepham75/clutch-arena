@@ -1335,7 +1335,7 @@ export function NoteRenderer({
         </div>
 
         <div
-          className="relative z-10 font-serif text-[#111827]"
+          className="clutch-note-handout relative z-10 font-serif text-[#111827]"
           style={{ fontFamily: "var(--font-serif)" }}
         >
           {/* Top-left subtle course label */}

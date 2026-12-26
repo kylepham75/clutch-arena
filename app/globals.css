@@ -125,6 +125,16 @@ h6,
   font-weight: 700;
 }
 
+/* Keep Clutch Notes academic handout headings in Lora (native Vietnamese serif) */
+.clutch-note-handout h1,
+.clutch-note-handout h2,
+.clutch-note-handout h3,
+.clutch-note-handout h4,
+.clutch-note-handout h5,
+.clutch-note-handout h6 {
+  font-family: var(--font-serif);
+}
+
 /* Questions, Options & Explanations: Be Vietnam Pro (Regular 400 / Medium 500) */
 .question,
 .question-title,
