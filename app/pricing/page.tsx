@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     siteName: "Clutch Arena",
     title: "Clutch Arena Pricing — Cram Pass, Clutch Pro & Team plans",
     description:
-      "Pick the plan that fits your exam prep: Free, 7-Day Cram Pass, Clutch Pro (Monthly or Semester), Exam Squad and Tutor & Guild.",
+      "Pick the plan that fits your exam prep: Free, 7-Day Cram Pass, Clutch Pro (Monthly or Semester), and Exam Squad.",
     images: [
       {
         url: "/clutch-arena-full.png",

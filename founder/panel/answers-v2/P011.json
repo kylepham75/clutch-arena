@@ -1,0 +1,13 @@
+{
+  "id": "P011",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "For 49,000 VND (~$1.90) for just 7 days, I would rather spend 25,000-40,000 VND on a copy-shop past paper packet from seniors or just test the Free tier with ChatGPT first. Paying nearly 50k for a single week on a $3,000/year student budget feels hard to justify when I only cram two nights before the midterm.",
+  "objection": "A 20k-50k VND copy-shop packet gives me actual past exam questions from my own professor that I keep forever, whereas this costs the same for only 7 days and might not match how my lecturer writes midterm traps.",
+  "would_change_my_mind": "Seeing proof that my exact course's verified past-exam style is already in the shared pack, or dropping the 7-day cram pass to around 25,000 VND (~$1).",
+  "price_too_cheap": 0.4,
+  "price_cheap": 1.0,
+  "price_expensive": 1.9,
+  "price_too_expensive": 3.5
+}

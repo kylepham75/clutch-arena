@@ -1,0 +1,13 @@
+{
+  "id": "P006",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already drop my lecture PDFs into free ChatGPT Study Mode, Gemini, and NotebookLM when cramming, so I'm not paying for a study app when my current setup costs nothing.",
+  "objection": "Even with VietQR and no subscription, there are too many tiers, file caps, and percentage quotas to figure out—and I don't want to pay only to run out of quota mid-cram.",
+  "would_change_my_mind": "If I tried the free tier on a messy corporate finance deck where ChatGPT broke all the formulas, and Clutch Arena got every slide's notation right with simple unlimited-use cramming for one flat price.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3,
+  "price_too_expensive": 5
+}

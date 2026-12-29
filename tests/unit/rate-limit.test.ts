@@ -391,13 +391,13 @@ describe("Rate Limiting & Server-Side Tier Enforcement", () => {
       const userId = `user-promonthly-${Date.now()}`;
       const ledger = await getUserQuotaLedger(userId, "pro_monthly", "VN");
       expect(ledger.tier).toBe("pro_monthly");
-      expect(ledger.cogsCeilingUsd).toBe(1.50);
+      expect(ledger.cogsCeilingUsd).toBe(0.95);
 
       const snapshot = await getRollingQuotaSnapshot(userId, "pro_monthly", "VN");
       expect(snapshot.windowHours).toBe(24);
-      expect(snapshot.windowBudgetUsd).toBe(0.28);
-      expect(snapshot.guardBudgetUsd).toBe(0.55);
-      expect(snapshot.cycleCeilingUsd).toBe(1.50);
+      expect(snapshot.windowBudgetUsd).toBe(0.22);
+      expect(snapshot.guardBudgetUsd).toBe(0.45);
+      expect(snapshot.cycleCeilingUsd).toBe(0.95);
       expect(snapshot.remainingPct).toBe(100);
       expect(toClientQuota(snapshot)).toEqual(
         expect.objectContaining({
@@ -408,12 +408,12 @@ describe("Rate Limiting & Server-Side Tier Enforcement", () => {
         }),
       );
 
-      // 3. Regional window/guard/COGS ceiling verification (unified VN & ROW USD limits)
-      expect(getRegionalWindowBudget("pro_monthly", "VN")).toBe(0.28);
+      // 3. Regional window/guard/COGS ceiling verification (VN tightened, ROW unchanged)
+      expect(getRegionalWindowBudget("pro_monthly", "VN")).toBe(0.22);
       expect(getRegionalWindowBudget("pro_monthly", "ROW")).toBe(0.28);
-      expect(getRegionalGuardBudget("pro_monthly", "VN")).toBe(0.55);
+      expect(getRegionalGuardBudget("pro_monthly", "VN")).toBe(0.45);
       expect(getRegionalGuardBudget("pro_monthly", "ROW")).toBe(0.55);
-      expect(getRegionalCogsCeiling("pro_monthly", "VN")).toBe(1.50);
+      expect(getRegionalCogsCeiling("pro_monthly", "VN")).toBe(0.95);
       expect(getRegionalCogsCeiling("pro_monthly", "ROW")).toBe(1.50);
 
       // 4. Rate limiter recognizes pro_monthly as paid
@@ -427,10 +427,10 @@ describe("Rate Limiting & Server-Side Tier Enforcement", () => {
     it("steps down from Priority Sonnet to Eco Haiku when <=30% remains and blocks on window exhaustion", async () => {
       const userId = `user-eco-stepdown-${Date.now()}`;
       const ledger = await getUserQuotaLedger(userId, "cram_pass", "VN");
-      // cram_pass VN 24h window budget = $0.35; spend $0.25 -> $0.10 remaining (~29% <= 30% Eco mode)
-      ledger.windowSpentUsd = 0.25;
-      ledger.weeklySpentUsd = 0.25;
-      ledger.cogsSpentUsd = 0.25;
+      // cram_pass VN 24h window budget = $0.25; spend $0.18 -> $0.07 remaining (28% <= 30% Eco mode)
+      ledger.windowSpentUsd = 0.18;
+      ledger.weeklySpentUsd = 0.18;
+      ledger.cogsSpentUsd = 0.18;
       await saveUserQuotaLedger(ledger);
 
       const ecoRes = await checkAndReserveDeckQuota(userId, "cram_pass", "deck-eco-1", {
@@ -441,13 +441,13 @@ describe("Rate Limiting & Server-Side Tier Enforcement", () => {
       expect(ecoRes.cogsStatus.useCheaperGeneratorSlug).toBe(true);
       expect(ecoRes.reservedCostUsd).toBe(0.028);
 
-      // Exhaust full $0.35 24h window
+      // Exhaust full $0.25 24h window
       const exhaustedLedger = await getUserQuotaLedger(userId, "cram_pass", "VN");
-      exhaustedLedger.windowSpentUsd = 0.35;
+      exhaustedLedger.windowSpentUsd = 0.25;
       exhaustedLedger.windowReservedUsd = 0;
-      exhaustedLedger.weeklySpentUsd = 0.35;
+      exhaustedLedger.weeklySpentUsd = 0.25;
       exhaustedLedger.weeklyReservedUsd = 0;
-      exhaustedLedger.cogsSpentUsd = 0.35;
+      exhaustedLedger.cogsSpentUsd = 0.25;
       exhaustedLedger.cogsReservedUsd = 0;
       await saveUserQuotaLedger(exhaustedLedger);
 
@@ -1260,7 +1260,10 @@ describe("Rate Limiting & Server-Side Tier Enforcement", () => {
         });
 
         const repairedPro = await getUserQuotaLedger(userId, "pro", "VN");
-        expect(repairedPro.cogsCeilingUsd).toBe(3.8);
+        expect(repairedPro.cogsCeilingUsd).toBe(1.9);
+
+        const repairedProRow = await getUserQuotaLedger(`${userId}-row`, "pro", "ROW");
+        expect(repairedProRow.cogsCeilingUsd).toBe(3.8);
 
         const staleUser = `stale-ceiling-${Date.now()}`;
         await saveUserQuotaLedger({
@@ -1282,7 +1285,7 @@ describe("Rate Limiting & Server-Side Tier Enforcement", () => {
           unlockedDecks: {},
         });
         const repairedMonthly = await getUserQuotaLedger(staleUser, "pro_monthly", "VN");
-        expect(repairedMonthly.cogsCeilingUsd).toBe(1.5);
+        expect(repairedMonthly.cogsCeilingUsd).toBe(0.95);
 
         const sandboxUser = `sandbox-ceiling-${Date.now()}`;
         await saveUserQuotaLedger({

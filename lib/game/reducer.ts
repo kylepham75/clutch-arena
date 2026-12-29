@@ -31,16 +31,23 @@ export type GameState = {
   mastery: Record<string, number>;
   mode: "exact" | "variants";
   untimed: boolean;
+  noLives: boolean;
 };
 export type GameAction =
-  | { type: "START"; now: number; mode: "exact" | "variants"; untimed?: boolean }
+  | {
+      type: "START";
+      now: number;
+      mode: "exact" | "variants";
+      untimed?: boolean;
+      noLives?: boolean;
+    }
   | { type: "ANSWER"; choice: number | null; now: number; index: number }
   | { type: "NEXT"; now: number }
   | { type: "PAUSE"; now: number }
   | { type: "RESUME"; now: number }
   | { type: "RESET" }
   | { type: "LOAD_PACK"; questions: QuestionItem[] }
-  | { type: "TOGGLE_UNTIMED"; now?: number; untimed?: boolean }
+  | { type: "TOGGLE_UNTIMED"; now?: number; untimed?: boolean; noLives?: boolean }
   | { type: "UPDATE_QUESTION"; question: QuestionItem; now?: number };
 
 export function createGame(questions: QuestionItem[]): GameState {
@@ -60,7 +67,8 @@ export function createGame(questions: QuestionItem[]): GameState {
     missed: [],
     mastery: {},
     mode: "exact",
-    untimed: false,
+    untimed: true,
+    noLives: true,
   };
 }
 
@@ -80,9 +88,14 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case "START": {
       if (state.phase !== "ready" || !state.questions.length) return state;
       const untimed = Boolean(action.untimed ?? state.untimed);
+      const noLives = Boolean(
+        action.noLives ??
+          (action.untimed !== undefined ? action.untimed : state.noLives),
+      );
       return {
         ...createGame(state.questions),
         untimed,
+        noLives,
         mode: action.mode,
         phase: "answering",
         queue: state.questions.map((q) => ({
@@ -138,7 +151,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         streak,
         bestStreak: Math.max(state.bestStreak, streak),
         score: state.score + points,
-        lives: correct ? state.lives : state.lives - 1,
+        lives: correct || state.noLives ? state.lives : Math.max(0, state.lives - 1),
         pausedRemaining: Math.max(0, state.deadline - action.now),
         unlockAt:
           action.now + (correct || state.untimed ? 0 : WRONG_ANSWER_PAUSE_MS),
@@ -157,7 +170,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case "NEXT": {
       if (state.phase !== "feedback" || action.now < state.unlockAt)
         return state;
-      if (state.lives === 0 || state.index + 1 >= state.queue.length)
+      if (
+        (!state.noLives && state.lives === 0) ||
+        state.index + 1 >= state.queue.length
+      )
         return { ...state, phase: "finished" };
       return {
         ...state,
@@ -194,6 +210,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case "TOGGLE_UNTIMED": {
       const nextUntimed =
         action.untimed !== undefined ? action.untimed : !state.untimed;
+      const nextNoLives =
+        action.noLives !== undefined ? action.noLives : nextUntimed;
       const now = action.now ?? Date.now();
       let deadline = state.deadline;
       let unlockAt = state.unlockAt;
@@ -206,14 +224,23 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       return {
         ...state,
         untimed: nextUntimed,
+        noLives: nextNoLives,
         deadline,
         unlockAt,
       };
     }
     case "RESET":
-      return { ...createGame(state.questions), untimed: state.untimed };
+      return {
+        ...createGame(state.questions),
+        untimed: state.untimed,
+        noLives: state.noLives,
+      };
     case "LOAD_PACK":
-      return createGame(action.questions);
+      return {
+        ...createGame(action.questions),
+        untimed: state.untimed,
+        noLives: state.noLives,
+      };
     case "UPDATE_QUESTION": {
       const qIndex = state.questions.findIndex(
         (q) => q.id === action.question.id,

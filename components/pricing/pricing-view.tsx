@@ -878,11 +878,6 @@ export function PricingView({
     ? { label: tp.ctaIncluded, tone: "outline" as const, disabled: true }
     : { label: tp.ctaBuyNow, tone: "dark" as const, disabled: false };
 
-  const tutorCta =
-    tier === "tutor"
-      ? { label: tp.ctaCurrentPlan, tone: "outline" as const, disabled: true }
-      : { label: tp.ctaBuyNowStar, tone: "hero" as const, disabled: false };
-
   const freeCta =
     tier === "contender"
       ? { label: tp.ctaCurrentPlan }
@@ -890,8 +885,47 @@ export function PricingView({
 
   /* --------------------------------- views --------------------------------- */
 
+  const renderSquadCard = (showPersonalBadge: boolean) => (
+    <article className={CARD_BASE}>
+      {showPersonalBadge ? (
+        <span
+          className={`mb-3 inline-flex w-fit items-center rounded-full bg-[#e85d2a]/12 px-2.5 py-1 text-xs font-bold text-[#b83d10] dark:bg-[#e85d2a]/20 dark:text-[#fb923c] ${FONT_HEADING}`}
+        >
+          {tp.squadPersonalBadge}
+        </span>
+      ) : null}
+      <CardHeading
+        title={tp.squadTitle}
+        headline={tp.squadHeadline}
+        subtitle={tp.squadSubtitle}
+      />
+      <CtaButton
+        label={squadCta.label}
+        tone={squadCta.tone}
+        disabled={squadCta.disabled}
+        onClick={() => handleSelectPlan("cram_squad_3")}
+      />
+      <PriceLine
+        price={getPlanDisplayPrice("cram_squad_3", billingRegion)}
+        period={tp.periodSevenDays}
+      />
+      <div className={`mt-4 ${INNER_BOX} ${FONT_BODY} font-semibold`}>
+        {fmt(tp.squadBoxedCallout, { perStudent })}
+      </div>
+      <BulletList items={[tp.squadBullet1, tp.squadBullet2, tp.squadBullet3, tp.squadBullet4]} />
+      <button
+        type="button"
+        onClick={() => setRedeemOpen(true)}
+        className={`mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-semibold text-[#b83d10] underline-offset-4 hover:underline dark:text-[#fb923c] ${FOCUS_RING}`}
+      >
+        <Ticket size={14} aria-hidden="true" />
+        {tp.squadRedeemTrigger}
+      </button>
+    </article>
+  );
+
   const renderPersonal = () => (
-    <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
       {/* Free */}
       <article className={CARD_BASE}>
         <CardHeading title={tp.freeTitle} headline={tp.freeHeadline} subtitle={tp.freeSubtitle} />
@@ -926,6 +960,9 @@ export function PricingView({
           ]}
         />
       </article>
+
+      {/* Exam Squad (3-Pack) */}
+      {renderSquadCard(true)}
 
       {/* Clutch Pro hero */}
       <article className={CARD_HERO}>
@@ -978,70 +1015,9 @@ export function PricingView({
   );
 
   const renderTeam = () => (
-    <div className="mx-auto grid max-w-4xl grid-cols-1 gap-5 md:grid-cols-2">
+    <div className="mx-auto max-w-md">
       {/* Exam Squad */}
-      <article className={CARD_BASE}>
-        <CardHeading
-          title={tp.squadTitle}
-          headline={tp.squadHeadline}
-          subtitle={tp.squadSubtitle}
-        />
-        <CtaButton
-          label={squadCta.label}
-          tone={squadCta.tone}
-          disabled={squadCta.disabled}
-          onClick={() => handleSelectPlan("cram_squad_3")}
-        />
-        <PriceLine
-          price={getPlanDisplayPrice("cram_squad_3", billingRegion)}
-          period={tp.periodSevenDays}
-        />
-        <div className={`mt-4 ${INNER_BOX} ${FONT_BODY} font-semibold`}>
-          {fmt(tp.squadBoxedCallout, { perStudent })}
-        </div>
-        <BulletList items={[tp.squadBullet1, tp.squadBullet2, tp.squadBullet3, tp.squadBullet4]} />
-        <button
-          type="button"
-          onClick={() => setRedeemOpen(true)}
-          className={`mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-semibold text-[#b83d10] underline-offset-4 hover:underline dark:text-[#fb923c] ${FOCUS_RING}`}
-        >
-          <Ticket size={14} aria-hidden="true" />
-          {tp.squadRedeemTrigger}
-        </button>
-      </article>
-
-      {/* Tutor & Guild hero */}
-      <article className={`${CARD_HERO} overflow-hidden`}>
-        <div
-          className={`-mx-6 -mt-6 mb-5 bg-[#e85d2a]/12 px-6 py-2.5 text-xs font-bold text-[#b83d10] dark:bg-[#e85d2a]/20 dark:text-[#fb923c] ${FONT_HEADING}`}
-        >
-          {tp.tutorBanner}
-        </div>
-        <CardHeading
-          title={tp.tutorTitle}
-          headline={tp.tutorHeadline}
-          subtitle={tp.tutorSubtitle}
-        />
-        <CtaButton
-          label={tutorCta.label}
-          tone={tutorCta.tone}
-          disabled={tutorCta.disabled}
-          onClick={() => handleSelectPlan("tutor")}
-        />
-        <PriceLine price={getPlanDisplayPrice("tutor", billingRegion)} period={tp.periodMonth} />
-        <ul className={`mt-4 space-y-2 ${INNER_BOX} ${FONT_BODY} font-semibold`}>
-          {[tp.tutorBoxedItem1, tp.tutorBoxedItem2, tp.tutorBoxedItem3].map((item) => (
-            <li key={item} className="flex items-start gap-2">
-              <Users size={14} className="mt-0.5 shrink-0 text-[#e85d2a]" aria-hidden="true" />
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
-        <BulletList
-          accent
-          items={[tp.tutorBullet1, tp.tutorBullet2, tp.tutorBullet3, tp.tutorBullet4]}
-        />
-      </article>
+      {renderSquadCard(false)}
     </div>
   );
 
@@ -1440,9 +1416,9 @@ export function PricingView({
         renderCheckout(selectedPlan)
       ) : (
         <>
-          {audience === "team" ? renderRedeemPanel() : null}
+          {audience === "team" || redeemOpen ? renderRedeemPanel() : null}
           {audience === "personal" ? renderPersonal() : renderTeam()}
-          {audience === "team" && visibleSquadCodes.length > 0 ? (
+          {visibleSquadCodes.length > 0 ? (
             <div className="mx-auto mt-6 max-w-4xl">{squadCodesPanel(visibleSquadCodes)}</div>
           ) : null}
         </>

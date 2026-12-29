@@ -403,47 +403,59 @@ describe("Free vs Paid Tier Benefit & Model Routing Specification", () => {
     it("configures paid tier (cram_pass, pro_monthly, pro, tutor) caps: 24h/7d rolling quota, 30 items, 3/5 regens", () => {
       const cram = TIER_LIMITS.cram_pass;
       expect(cram.maxQuestionsPerRun).toBe(30);
-      expect(cram.maxFilesPerUpload).toBe(5);
+      expect(cram.maxFilesPerUpload).toBe(12);
       expect(cram.freeRegenerationsPerDeck).toBe(3);
       expect(cram.rollingQuota.primaryWindowHours).toBe(24);
       expect(cram.rollingQuota.guardWindowHours).toBe(168);
       expect(cram.rollingQuota.cycleCeilingApplies).toBe(true);
-      expect(getRegionalWindowBudget("cram_pass", "VN")).toBe(0.35);
+      expect(getRegionalWindowBudget("cram_pass", "VN")).toBe(0.25);
       expect(getRegionalWindowBudget("cram_pass", "ROW")).toBe(0.35);
-      expect(getRegionalCogsCeiling("cram_pass", "VN")).toBe(0.85);
+      expect(getRegionalGuardBudget("cram_pass", "VN")).toBe(0.50);
+      expect(getRegionalGuardBudget("cram_pass", "ROW")).toBe(0.85);
+      expect(getRegionalCogsCeiling("cram_pass", "VN")).toBe(0.50);
       expect(getRegionalCogsCeiling("cram_pass", "ROW")).toBe(0.85);
 
       const proMonthly = TIER_LIMITS.pro_monthly;
       expect(proMonthly.maxQuestionsPerRun).toBe(30);
+      expect(proMonthly.maxFilesPerUpload).toBe(12);
       expect(proMonthly.freeRegenerationsPerDeck).toBe(5);
       expect(proMonthly.rollingQuota.primaryWindowHours).toBe(24);
       expect(proMonthly.rollingQuota.guardWindowHours).toBe(168);
       expect(proMonthly.rollingQuota.cycleCeilingApplies).toBe(true);
-      expect(getRegionalWindowBudget("pro_monthly", "VN")).toBe(0.28);
+      expect(getRegionalWindowBudget("pro_monthly", "VN")).toBe(0.22);
       expect(getRegionalWindowBudget("pro_monthly", "ROW")).toBe(0.28);
-      expect(getRegionalGuardBudget("pro_monthly", "VN")).toBe(0.55);
+      expect(getRegionalGuardBudget("pro_monthly", "VN")).toBe(0.45);
       expect(getRegionalGuardBudget("pro_monthly", "ROW")).toBe(0.55);
+      expect(getRegionalCogsCeiling("pro_monthly", "VN")).toBe(0.95);
+      expect(getRegionalCogsCeiling("pro_monthly", "ROW")).toBe(1.50);
 
       const pro = TIER_LIMITS.pro;
       expect(pro.maxQuestionsPerRun).toBe(30);
-      expect(pro.maxFilesPerUpload).toBe(10);
+      expect(pro.maxFilesPerUpload).toBe(12);
       expect(pro.freeRegenerationsPerDeck).toBe(5);
       expect(pro.rollingQuota.primaryWindowHours).toBe(24);
       expect(pro.rollingQuota.guardWindowHours).toBe(168);
       expect(pro.rollingQuota.cycleCeilingApplies).toBe(true);
-      expect(getRegionalWindowBudget("pro", "VN")).toBe(0.40);
+      expect(getRegionalWindowBudget("pro", "VN")).toBe(0.28);
       expect(getRegionalWindowBudget("pro", "ROW")).toBe(0.40);
-      expect(getRegionalGuardBudget("pro", "VN")).toBe(0.85);
+      expect(getRegionalGuardBudget("pro", "VN")).toBe(0.55);
       expect(getRegionalGuardBudget("pro", "ROW")).toBe(0.85);
+      expect(getRegionalCogsCeiling("pro", "VN")).toBe(1.90);
+      expect(getRegionalCogsCeiling("pro", "ROW")).toBe(3.80);
 
       const tutor = TIER_LIMITS.tutor;
       expect(tutor.maxQuestionsPerRun).toBe(30);
+      expect(tutor.maxFilesPerUpload).toBe(12);
       expect(tutor.freeRegenerationsPerDeck).toBe(5);
       expect(tutor.rollingQuota.primaryWindowHours).toBe(24);
       expect(tutor.rollingQuota.guardWindowHours).toBe(168);
       expect(tutor.rollingQuota.cycleCeilingApplies).toBe(true);
-      expect(getRegionalWindowBudget("tutor", "VN")).toBe(1.10);
+      expect(getRegionalWindowBudget("tutor", "VN")).toBe(0.80);
       expect(getRegionalWindowBudget("tutor", "ROW")).toBe(1.10);
+      expect(getRegionalGuardBudget("tutor", "VN")).toBe(1.60);
+      expect(getRegionalGuardBudget("tutor", "ROW")).toBe(2.50);
+      expect(getRegionalCogsCeiling("tutor", "VN")).toBe(4.00);
+      expect(getRegionalCogsCeiling("tutor", "ROW")).toBe(6.50);
     });
 
     it("presents distinct rolling quota tier benefits in PRICING_PLANS", () => {

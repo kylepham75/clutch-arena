@@ -3,11 +3,11 @@
   "buys": false,
   "purchases_first_month": 0,
   "reason_code": "habit",
-  "reason": "I always stack free NotebookLM, ChatGPT, Knowt, and the past-exam Google Drives from our class Zalo group before ever spending 69,000 VND on a study tool. Even if I clicked this 48 hours before a midterm, I'd just test the free 1-file starter deck rather than paying right off a scroll.",
-  "objection": "NotebookLM already cites my lecture PDFs for free and our Zalo groups have real past exams, so I doubt a 7-day pass is worth paying repeatedly every midterm and final—especially when I don't know if it handles messy Finance or Micro formula slides accurately.",
-  "would_change_my_mind": "If testing the free starter deck on my Corporate Finance slides actually produced accurate, exam-style formula calculation problems and saved me real time over wrangling NotebookLM, ChatGPT, and our Zalo exam banks myself.",
-  "price_too_cheap": 0.4,
-  "price_cheap": 1.2,
-  "price_expensive": 2.0,
-  "price_too_expensive": 3.5
+  "reason": "I already keep free ChatGPT Study Mode, NotebookLM, and Gemini open in another tab to quiz myself and summarize lecture slides. In a normal week, I'm not paying for another study app—especially one with a vague rolling percentage AI quota—when my free setup already covers it.",
+  "objection": "I've been burned by surprise charges and annoying cancellation flows on apps like Quizlet and Mindgrasp before, so even with a one-time VietQR option, I assume paid study tools are overpriced AI wrappers that will throttle me with that rolling quota right before my exam.",
+  "would_change_my_mind": "Trying the free tier on my actual Corporate Finance or Accounting slides during finals crunch and seeing that its numeric Concept Remix and LaTeX cheat sheet genuinely catch exam-style math errors that ChatGPT misses, with clear upfront usage limits.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3,
+  "price_too_expensive": 5
 }

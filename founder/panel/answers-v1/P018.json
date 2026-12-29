@@ -2,12 +2,12 @@
   "id": "P018",
   "buys": false,
   "purchases_first_month": 0,
-  "reason_code": "need",
-  "reason": "I love that it's a one-time pass with no sneaky auto-renewal, but on a $15k student budget in a normal week I don't really need to pay $4.99 when I can join /arena rooms for free and my Discord group already swaps summarized PDFs.",
-  "objection": "Buying a 7-day pass during a normal week just wastes the timer before exams hit, and I'm skeptical a 60-second AI generator won't mangle messy quantitative formulas even if it quotes the slides verbatim.",
-  "would_change_my_mind": "Seeing the free starter deck nail a dense quantitative slide deck during actual midterm week, or having cram credits that don't start a 7-day expiration clock until I activate them.",
+  "reason_code": "price",
+  "reason": "Spending $3.99 for a timer that vanishes in 7 days feels hard to justify when the free tier already covers 8-player rooms for my 2-4 person study group and we already share past-paper links on Discord. In a normal week I'm not buying a ticking 7-day cram pass until I know I actually need it right before a midterm.",
+  "objection": "I don't want to pay $3.99 (or convince friends to split $8.99) for just seven days of access only to find out the AI simplifies my 120-slide corporate finance PDF wrong or throttles me with a vague rolling percentage quota mid-cram.",
+  "would_change_my_mind": "Trying the free upload on a real 100+ slide finance deck right before midterms and seeing accurate exam-style calculation drills plus an explicit allowance instead of a percentage quota.",
   "price_too_cheap": 1,
-  "price_cheap": 3,
-  "price_expensive": 7,
-  "price_too_expensive": 10
+  "price_cheap": 2,
+  "price_expensive": 3.5,
+  "price_too_expensive": 5.5
 }

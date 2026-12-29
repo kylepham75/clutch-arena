@@ -18,6 +18,10 @@ export interface TranslationDict {
     studyArena: string;
     live: string;
     clutchNotes: string;
+    survivalHome: string;
+    arenaFooterLink: string;
+    coachInlineTitle: string;
+    coachDrawerClose: string;
   };
   sidebar: {
     smallSessions: string;
@@ -217,6 +221,14 @@ export interface TranslationDict {
     reviewFlashcardsTooltip: string;
     switchDeckTooltip: string;
     shareExportTooltip: string;
+    quickCheckTarget: string;
+    untimedNoLivesDefault: string;
+    timedModeToggle: string;
+    timedModeDesc: string;
+    switchToTimed: string;
+    switchToUntimed: string;
+    survivalWorkspaceTitle: string;
+    survivalWorkspaceDesc: string;
   };
   upload: {
     title: string;
@@ -903,6 +915,7 @@ export interface TranslationDict {
     proBullet4: string;
     proBullet5: string;
     squadBadge: string;
+    squadPersonalBadge: string;
     squadTitle: string;
     squadHeadline: string;
     squadSubtitle: string;
@@ -1040,6 +1053,102 @@ export interface TranslationDict {
     tryAgainBtn: string;
     loadingText: string;
   };
+  cramFlow: {
+    badge: string;
+    title: string;
+    subtitle: string;
+    setExamDate: string;
+    editExamDate: string;
+    coursePlaceholder: string;
+    examDateLabel: string;
+    saveGoal: string;
+    cancel: string;
+    daysLeft: string;
+    examToday: string;
+    noDateSet: string;
+    passReadiness: string;
+    statusNotStarted: string;
+    statusAtRisk: string;
+    statusOnTrack: string;
+    statusExamReady: string;
+    conceptsCovered: string;
+    weakCountLabel: string;
+    guaranteeTitle: string;
+    guaranteeMilestoneReadiness: string;
+    guaranteeMilestoneMock: string;
+    guaranteeUnlocked: string;
+    guaranteeRetakeNote: string;
+    guaranteeSheetsCheck: string;
+    guaranteeQuickChecksCheck: string;
+    nightFreeBadge: string;
+    nightLockedBadge: string;
+    nightLockedReason: string;
+    night1Title: string;
+    night1Desc: string;
+    night2Title: string;
+    night2Desc: string;
+    night3Title: string;
+    night3Desc: string;
+    recommendedNext: string;
+    ctaUpload: string;
+    ctaUploadDesc: string;
+    ctaNight1: string;
+    ctaNight1Desc: string;
+    ctaNight2: string;
+    ctaNight2Desc: string;
+    ctaNight3: string;
+    ctaNight3Desc: string;
+    ctaReady: string;
+    ctaReadyDesc: string;
+    secondaryCheatSheet: string;
+    secondaryExportPdf: string;
+    customSettingsToggle: string;
+    mockFinalPassedTitle: string;
+    mockFinalKeepGoingTitle: string;
+    continueStudyPlan: string;
+    readinessDeltaLabel: string;
+    mockFinalScoreLabel: string;
+    modeSurvivalCourse: string;
+    modeSinglePack: string;
+    unifiedTitle: string;
+    unifiedSubtitle: string;
+    courseTitleLabel: string;
+    courseTitlePlaceholder: string;
+    defaultCourseTitle: string;
+    examDateInputLabel: string;
+    dropzoneTitle: string;
+    dropzoneHint: string;
+    freeTierSingleFileHint: string;
+    upgradeToMultiFile: string;
+    night1BucketLabel: string;
+    night2BucketLabel: string;
+    night3BucketLabel: string;
+    emptyBucketHint: string;
+    removeFileAria: string;
+    clearCourseFiles: string;
+    generateNightCta: string;
+    regenerateNightCta: string;
+    statusGeneratingSheet: string;
+    statusGeneratingQuickCheck: string;
+    startQuickCheckBtn: string;
+    sheetReadyBadge: string;
+    quickCheckReadyBadge: string;
+    signInForNotesPrompt: string;
+    signInCta: string;
+    notesPartialFailurePrefix: string;
+    quizPartialFailurePrefix: string;
+    notesUnsupportedFormatError: string;
+    unifiedErrorFallback: string;
+    unifiedTimeoutError: string;
+    unifiedPayloadTooLargeError: string;
+    unifiedQuotaExceededError: string;
+    unifiedNetworkError: string;
+    unifiedUpgradeRequiredError: string;
+    unifiedFileTooLargeSingle: string;
+    unifiedExtractedTooLarge: string;
+    filesCountLabel: string;
+    singleFileCountLabel: string;
+  };
 }
 
 export const translations: Record<Language, TranslationDict> = {
@@ -1061,6 +1170,10 @@ export const translations: Record<Language, TranslationDict> = {
       studyArena: "Study Arena",
       live: "Live",
       clutchNotes: "Clutch Notes AI",
+      survivalHome: "3-Night Survival",
+      arenaFooterLink: "Live /arena Multiplayer",
+      coachInlineTitle: "Inline AI Coach",
+      coachDrawerClose: "Close Coach",
     },
     sidebar: {
       smallSessions: "Small sessions.",
@@ -1260,6 +1373,14 @@ export const translations: Record<Language, TranslationDict> = {
       reviewFlashcardsTooltip: "Review cards before the timed run",
       switchDeckTooltip: "Switch or import a different study deck",
       shareExportTooltip: "Share & export pack",
+      quickCheckTarget: "Pass Target: ≥ 70%",
+      untimedNoLivesDefault: "Untimed · No sudden-death lives",
+      timedModeToggle: "Timed 15s Challenge (3 lives)",
+      timedModeDesc: "Optional 15s countdown + 3-life sudden death.",
+      switchToTimed: "Enable 15s timed mode",
+      switchToUntimed: "Back to untimed quick-check",
+      survivalWorkspaceTitle: "3-Night Survival Sheet + Quick-Check",
+      survivalWorkspaceDesc: "Upload slides once to get a 1-page Survival Sheet per night with a 10–15Q quick-check right below it.",
     },
     upload: {
       title: "Upload Documents",
@@ -1947,6 +2068,7 @@ export const translations: Record<Language, TranslationDict> = {
       proBullet4: "Highest 24h / 7d rolling AI quota & shared cache",
       proBullet5: "30Q mocks, full Clutch Notes, PDF Cheat Sheet & AI Coach",
       squadBadge: "3-Pack",
+      squadPersonalBadge: "Best for 3 Friends",
       squadTitle: "Exam Squad (3-Pack)",
       squadHeadline: "For 3 study partners",
       squadSubtitle: "One-time purchase · Zero auto-renew",
@@ -1979,7 +2101,7 @@ export const translations: Record<Language, TranslationDict> = {
       squadCodeCopied: "Copied",
       squadCodeAvailable: "Available",
       squadCodeRedeemed: "Redeemed",
-      guaranteeTitle: "100% Grounded Citation Guarantee — Every question & formula links directly to your uploaded slides and pages.",
+      guaranteeTitle: "Free Retake Cram Pass Guarantee (No Cash Refund) — Finish all 3 Survival Sheets + pass each 10–15Q quick-check (>=70%) before exam day; fail the real exam to unlock a free retake Cram Pass (no cash refund).",
       noSurpriseRenewals: "No surprise renewals on 7-Day Cram Passes. Cancel subscriptions anytime.",
       legalCompliance: "Decree 13/2023/ND-CP & SBV Compliant",
       earnRemixTitle: "Earn Free Concept Remix Runs",
@@ -2084,6 +2206,102 @@ export const translations: Record<Language, TranslationDict> = {
       tryAgainBtn: "Try again",
       loadingText: "Getting your comeback ready…",
     },
+    cramFlow: {
+      badge: "3-Night Exam Cram",
+      title: "Your 3-Night Pass Plan",
+      subtitle: "Cram 12 weeks in 3 focused nights — triage, fix weak spots, and pass your Mock Final.",
+      setExamDate: "Set exam date",
+      editExamDate: "Edit",
+      coursePlaceholder: "Course name (e.g. Corporate Finance)",
+      examDateLabel: "Exam date",
+      saveGoal: "Save plan",
+      cancel: "Cancel",
+      daysLeft: "{n}d to exam",
+      examToday: "Exam today",
+      noDateSet: "Set exam date (3-night plan)",
+      passReadiness: "Pass Readiness",
+      statusNotStarted: "Not started",
+      statusAtRisk: "At risk",
+      statusOnTrack: "On track",
+      statusExamReady: "Exam ready",
+      conceptsCovered: "{covered}/{total} concepts covered",
+      weakCountLabel: "{n} weak",
+      guaranteeTitle: "Pass Guarantee Checklist",
+      guaranteeMilestoneReadiness: "Hit 80% Pass Readiness",
+      guaranteeMilestoneMock: "Score {target}%+ on Mock Final",
+      guaranteeUnlocked: "Pass Guarantee Unlocked",
+      guaranteeRetakeNote: "Finish all 3 Survival Sheets + pass each 10–15Q quick-check (>=70%) before exam day to unlock a Free Retake Cram Pass (no cash refund).",
+      guaranteeSheetsCheck: "All 3 Survival Sheets viewed",
+      guaranteeQuickChecksCheck: "All 3 quick-checks passed (>=70%)",
+      nightFreeBadge: "Free",
+      nightLockedBadge: "Cram Pass",
+      nightLockedReason: "Night 1 is free. Upgrade to Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3, PDF export, and the Free Retake Guarantee.",
+      night1Title: "Night 1 · Triage",
+      night1Desc: "Map key formulas and uncover blind spots with an untimed diagnostic.",
+      night2Title: "Night 2 · Weak Spots",
+      night2Desc: "Drill only weak concepts until you can solve remixed questions.",
+      night3Title: "Night 3 · Mock Final",
+      night3Desc: "Pass a balanced timed simulation and lock in your formula sheet.",
+      recommendedNext: "Recommended next step",
+      ctaUpload: "Upload lecture slides",
+      ctaUploadDesc: "Drop your course slides to start Night 1 triage and auto-generate exam drills.",
+      ctaNight1: "Start Night 1 Diagnostic",
+      ctaNight1Desc: "Untimed run across this deck to find exactly which concepts you still miss.",
+      ctaNight2: "Drill Weak Spots",
+      ctaNight2Desc: "Focused mastery sprint targeting your weakest concepts until they stick.",
+      ctaNight3: "Take Timed Mock Final",
+      ctaNight3Desc: "Balanced full-deck exam simulation with the 15s timer active. Target {target}%+.",
+      ctaReady: "Open Final Formula Sheet",
+      ctaReadyDesc: "You hit your pass readiness and Mock Final target. Do one calm sheet review.",
+      secondaryCheatSheet: "Generate Cheat Sheet",
+      secondaryExportPdf: "Export PDF Cheat Sheet",
+      customSettingsToggle: "Custom run settings",
+      mockFinalPassedTitle: "Mock Final Passed",
+      mockFinalKeepGoingTitle: "Keep Drilling to Pass",
+      continueStudyPlan: "Continue 3-Night Plan",
+      readinessDeltaLabel: "Pass Readiness",
+      mockFinalScoreLabel: "Mock Final best: {score}%",
+      modeSurvivalCourse: "3-Night Survival Course",
+      modeSinglePack: "Single Pack Upload",
+      unifiedTitle: "3-Night Survival Course",
+      unifiedSubtitle: "Drop your weekly slide decks. We group them into 3 focused nights with Survival Sheets and Quick-Checks.",
+      courseTitleLabel: "Course title",
+      courseTitlePlaceholder: "e.g. Corporate Finance (optional)",
+      defaultCourseTitle: "Exam Survival Course",
+      examDateInputLabel: "Exam date",
+      dropzoneTitle: "Drop up to {max} lecture decks here",
+      dropzoneHint: "PDF, PPTX, DOCX, or TXT · Up to {max} files (25 MB per file)",
+      freeTierSingleFileHint: "Free tier supports 1 file per upload. Upgrade to drop up to 12 weekly decks at once.",
+      upgradeToMultiFile: "Unlock 12-file upload",
+      night1BucketLabel: "Night 1 · Weeks 1–4",
+      night2BucketLabel: "Night 2 · Weeks 5–8",
+      night3BucketLabel: "Night 3 · Weeks 9–12",
+      emptyBucketHint: "Drop more files above to populate this night.",
+      removeFileAria: "Remove file",
+      clearCourseFiles: "Clear all files",
+      generateNightCta: "Generate Sheet + Quick-Check",
+      regenerateNightCta: "Regenerate Sheet + Quick-Check",
+      statusGeneratingSheet: "Generating Survival Sheet…",
+      statusGeneratingQuickCheck: "Generating Quick-Check…",
+      startQuickCheckBtn: "Start Quick-Check ({n}Q)",
+      sheetReadyBadge: "Survival Sheet ready",
+      quickCheckReadyBadge: "Quick-Check ready ({n}Q)",
+      signInForNotesPrompt: "Sign in free to generate the AI Survival Sheet for this night.",
+      signInCta: "Sign in free",
+      notesPartialFailurePrefix: "Survival Sheet unavailable:",
+      quizPartialFailurePrefix: "Quick-Check unavailable:",
+      notesUnsupportedFormatError: "Survival Sheets require .pdf or .pptx slides. Quick-Check still uses all files.",
+      unifiedErrorFallback: "Could not complete generation. Please try again.",
+      unifiedTimeoutError: "Request timed out. Try fewer slides or split this night's files.",
+      unifiedPayloadTooLargeError: "Upload exceeds the server size limit. Please compress or remove large decks.",
+      unifiedQuotaExceededError: "AI quota reached for this rolling window. Wait for reset or upgrade your plan.",
+      unifiedNetworkError: "Network error while contacting the server. Please check your connection.",
+      unifiedUpgradeRequiredError: "This feature requires a higher plan. Upgrade to continue.",
+      unifiedFileTooLargeSingle: "One or more files exceed the 25 MB per-file limit.",
+      unifiedExtractedTooLarge: "Combined slides exceed the 120,000-character limit for one Survival Sheet.",
+      filesCountLabel: "{n} files",
+      singleFileCountLabel: "1 file",
+    },
   },
   vi: {
     brand: {
@@ -2103,6 +2321,10 @@ export const translations: Record<Language, TranslationDict> = {
       studyArena: "Đấu trường Arena",
       live: "Trực tiếp",
       clutchNotes: "Clutch Notes AI",
+      survivalHome: "Ôn Cấp Tốc 3 Đêm",
+      arenaFooterLink: "Đấu trường /arena trực tiếp",
+      coachInlineTitle: "Gia sư AI trực tiếp",
+      coachDrawerClose: "Đóng Gia sư",
     },
     sidebar: {
       smallSessions: "Học tập ngắn gọn.",
@@ -2302,6 +2524,14 @@ export const translations: Record<Language, TranslationDict> = {
       reviewFlashcardsTooltip: "Ôn thẻ Flashcard trước khi làm bài tính giờ",
       switchDeckTooltip: "Đổi hoặc nhập một bộ đề học tập khác",
       shareExportTooltip: "Chia sẻ & xuất bộ đề",
+      quickCheckTarget: "Mục tiêu đậu: ≥ 70%",
+      untimedNoLivesDefault: "Không giới hạn giờ · Không mất mạng",
+      timedModeToggle: "Thử thách 15s (3 mạng)",
+      timedModeDesc: "Tùy chọn đếm ngược 15s + luật 3 mạng.",
+      switchToTimed: "Bật chế độ 15s",
+      switchToUntimed: "Về chế độ không giới hạn",
+      survivalWorkspaceTitle: "Tờ Phao 3 Đêm + Kiểm Tra Nhanh",
+      survivalWorkspaceDesc: "Tải slide một lần để nhận Tờ Phao 1 trang mỗi đêm kèm kiểm tra nhanh 10–15 câu ngay bên dưới.",
     },
     upload: {
       title: "Nạp tài liệu",
@@ -2989,6 +3219,7 @@ export const translations: Record<Language, TranslationDict> = {
       proBullet4: "Hạn mức AI xoay vòng 24h / 7 ngày cao nhất & kho đề chung",
       proBullet5: "Đề 30 câu, Clutch Notes đầy đủ, PDF Cheat Sheet & Gia sư AI",
       squadBadge: "Gói 3 người",
+      squadPersonalBadge: "Tiết kiệm cho nhóm 3 bạn",
       squadTitle: "Nhóm Ôn Thi (3 Vé)",
       squadHeadline: "Dành cho 3 bạn cùng ôn thi",
       squadSubtitle: "Mua 1 lần · Không tự động gia hạn",
@@ -3021,7 +3252,7 @@ export const translations: Record<Language, TranslationDict> = {
       squadCodeCopied: "Đã sao chép",
       squadCodeAvailable: "Chưa sử dụng",
       squadCodeRedeemed: "Đã sử dụng",
-      guaranteeTitle: "Cam kết trích dẫn chuẩn xác 100% — Mọi câu hỏi và công thức đều liên kết trực tiếp tới slide và trang tài liệu của bạn.",
+      guaranteeTitle: "Bảo Hành Vé Ôn Lại Miễn Phí (Không Hoàn Tiền Mặt) — Hoàn thành cả 3 Tờ Phao Sinh Tồn + đạt >=70% mỗi bài kiểm tra nhanh 10–15 câu trước ngày thi; trượt thi thật được mở khóa miễn phí 1 Vé Ôn Lại (không hoàn tiền mặt).",
       noSurpriseRenewals: "Không tự động gia hạn với Vé 7 Ngày. Hủy gói định kỳ bất cứ lúc nào.",
       legalCompliance: "Tuân thủ NĐ 13/2023/NĐ-CP & Quy định NHNN",
       earnRemixTitle: "Nhận lượt Concept Remix miễn phí",
@@ -3125,6 +3356,102 @@ export const translations: Record<Language, TranslationDict> = {
       tryAgain: "Thử lại",
       tryAgainBtn: "Thử lại",
       loadingText: "Đang chuẩn bị không gian ôn tập cho bạn…",
+    },
+    cramFlow: {
+      badge: "Cấp tốc 3 đêm",
+      title: "Lộ trình 3 đêm vượt môn",
+      subtitle: "Ôn gọn 12 tuần trong 3 đêm tập trung — khoanh vùng, vá lỗ hổng và vượt bài thi thử.",
+      setExamDate: "Đặt ngày thi",
+      editExamDate: "Sửa",
+      coursePlaceholder: "Tên môn (vd: Tài chính doanh nghiệp)",
+      examDateLabel: "Ngày thi",
+      saveGoal: "Lưu lộ trình",
+      cancel: "Hủy",
+      daysLeft: "Còn {n} ngày thi",
+      examToday: "Thi hôm nay",
+      noDateSet: "Đặt ngày thi (lộ trình 3 đêm)",
+      passReadiness: "Mức độ sẵn sàng qua môn",
+      statusNotStarted: "Chưa bắt đầu",
+      statusAtRisk: "Cần gấp rút",
+      statusOnTrack: "Đúng tiến độ",
+      statusExamReady: "Sẵn sàng thi",
+      conceptsCovered: "Đã ôn {covered}/{total} chủ đề",
+      weakCountLabel: "{n} chủ đề yếu",
+      guaranteeTitle: "Mốc Cam Kết Qua Môn",
+      guaranteeMilestoneReadiness: "Đạt 80% mức độ sẵn sàng",
+      guaranteeMilestoneMock: "Đạt {target}%+ bài Thi thử",
+      guaranteeUnlocked: "Đã đạt mốc Cam kết Qua môn",
+      guaranteeRetakeNote: "Hoàn thành cả 3 Tờ Phao Sinh Tồn + đạt >=70% mỗi bài kiểm tra nhanh 10–15 câu trước ngày thi để nhận Vé Ôn Lại Miễn Phí (không hoàn tiền mặt).",
+      guaranteeSheetsCheck: "Đã xem cả 3 Tờ Phao Sinh Tồn",
+      guaranteeQuickChecksCheck: "Đạt >=70% cả 3 bài kiểm tra nhanh",
+      nightFreeBadge: "Miễn phí",
+      nightLockedBadge: "Vé Ôn Thi",
+      nightLockedReason: "Đêm 1 hoàn toàn miễn phí. Nâng cấp Vé Ôn Thi, Gói Nhóm 3 Người hoặc Gói Học Kỳ để mở khóa Đêm 2 & 3, xuất PDF và Bảo Hành Học Lại Miễn Phí.",
+      night1Title: "Đêm 1 · Khoanh vùng",
+      night1Desc: "Quét nhanh công thức trọng tâm và tìm điểm mù bằng lượt chẩn đoán không bấm giờ.",
+      night2Title: "Đêm 2 · Vá lỗ hổng",
+      night2Desc: "Khoan sâu đúng các chủ đề yếu bằng câu hỏi biến thể đến khi làm vững.",
+      night3Title: "Đêm 3 · Thi thử",
+      night3Desc: "Vượt bài thi thử cân bằng có bấm giờ và chốt tờ công thức cuối cùng.",
+      recommendedNext: "Bước tiếp theo khuyên dùng",
+      ctaUpload: "Tải slide bài giảng",
+      ctaUploadDesc: "Tải slide môn học lên để bắt đầu chẩn đoán Đêm 1 và tạo bộ đề tự động.",
+      ctaNight1: "Bắt đầu Chẩn đoán Đêm 1",
+      ctaNight1Desc: "Chạy không giới hạn giờ để xác định chính xác chủ đề bạn còn yếu.",
+      ctaNight2: "Luyện sâu chủ đề yếu",
+      ctaNight2Desc: "Phiên ôn tập trung vào các chủ đề bạn dễ sai nhất cho đến khi nắm chắc.",
+      ctaNight3: "Làm bài Thi thử bấm giờ",
+      ctaNight3Desc: "Mô phỏng đề thi cân bằng có đếm giờ 15s. Mục tiêu đạt {target}%+.",
+      ctaReady: "Mở tờ công thức cuối",
+      ctaReadyDesc: "Bạn đã đạt đủ mốc sẵn sàng và bài thi thử. Đọc lướt lại công thức lần cuối.",
+      secondaryCheatSheet: "Tạo Cheat Sheet",
+      secondaryExportPdf: "Xuất PDF Cheat Sheet",
+      customSettingsToggle: "Tùy chỉnh phiên học",
+      mockFinalPassedTitle: "Đã vượt bài Thi thử",
+      mockFinalKeepGoingTitle: "Tiếp tục ôn để chắc qua",
+      continueStudyPlan: "Tiếp tục lộ trình 3 đêm",
+      readinessDeltaLabel: "Mức độ sẵn sàng qua môn",
+      mockFinalScoreLabel: "Điểm Thi thử cao nhất: {score}%",
+      modeSurvivalCourse: "Khóa ôn cấp tốc 3 đêm",
+      modeSinglePack: "Tải bộ đề đơn lẻ",
+      unifiedTitle: "Khóa Ôn Cấp Tốc 3 Đêm",
+      unifiedSubtitle: "Thả slide các tuần học vào đây. Hệ thống tự chia thành 3 đêm kèm Tờ Công Thức và Đề Kiểm Tra Nhanh.",
+      courseTitleLabel: "Tên môn học",
+      courseTitlePlaceholder: "vd: Tài chính doanh nghiệp (không bắt buộc)",
+      defaultCourseTitle: "Khóa ôn cấp tốc",
+      examDateInputLabel: "Ngày thi",
+      dropzoneTitle: "Thả tối đa {max} bộ slide bài giảng vào đây",
+      dropzoneHint: "PDF, PPTX, DOCX hoặc TXT · Tối đa {max} tệp (25 MB mỗi tệp)",
+      freeTierSingleFileHint: "Gói Miễn phí hỗ trợ 1 tệp mỗi lần tải. Nâng cấp để tải tối đa 12 bộ slide cùng lúc.",
+      upgradeToMultiFile: "Mở khóa tải 12 tệp",
+      night1BucketLabel: "Đêm 1 · Tuần 1–4",
+      night2BucketLabel: "Đêm 2 · Tuần 5–8",
+      night3BucketLabel: "Đêm 3 · Tuần 9–12",
+      emptyBucketHint: "Thả thêm tệp ở trên để phân bổ cho đêm này.",
+      removeFileAria: "Xóa tệp",
+      clearCourseFiles: "Xóa tất cả tệp",
+      generateNightCta: "Tạo Tờ Công Thức + Đề Nhanh",
+      regenerateNightCta: "Tạo lại Tờ Công Thức + Đề Nhanh",
+      statusGeneratingSheet: "Đang tạo Tờ Công Thức…",
+      statusGeneratingQuickCheck: "Đang tạo Đề Kiểm Tra Nhanh…",
+      startQuickCheckBtn: "Bắt đầu Kiểm tra nhanh ({n} câu)",
+      sheetReadyBadge: "Tờ Công Thức đã sẵn sàng",
+      quickCheckReadyBadge: "Đề Nhanh đã sẵn sàng ({n} câu)",
+      signInForNotesPrompt: "Đăng nhập miễn phí để AI tổng hợp Tờ Công Thức cho đêm này.",
+      signInCta: "Đăng nhập miễn phí",
+      notesPartialFailurePrefix: "Không thể tạo Tờ Công Thức:",
+      quizPartialFailurePrefix: "Không thể tạo Đề Nhanh:",
+      notesUnsupportedFormatError: "Tờ Công Thức hỗ trợ tệp .pdf hoặc .pptx. Đề Kiểm Tra Nhanh vẫn dùng đầy đủ tệp.",
+      unifiedErrorFallback: "Không thể hoàn tất quá trình tạo. Vui lòng thử lại.",
+      unifiedTimeoutError: "Yêu cầu quá thời gian chờ. Hãy thử chia nhỏ bớt slide trong đêm này.",
+      unifiedPayloadTooLargeError: "Dung lượng tải lên vượt quá giới hạn máy chủ. Vui lòng nén hoặc bớt tệp.",
+      unifiedQuotaExceededError: "Hạn mức AI trong chu kỳ luân phiên đã tạm hết. Vui lòng chờ đặt lại hoặc nâng cấp.",
+      unifiedNetworkError: "Lỗi kết nối mạng khi gọi máy chủ. Vui lòng kiểm tra lại kết nối.",
+      unifiedUpgradeRequiredError: "Tính năng này yêu cầu gói cao hơn. Vui lòng nâng cấp để tiếp tục.",
+      unifiedFileTooLargeSingle: "Một hoặc nhiều tệp vượt quá giới hạn 25 MB mỗi tệp.",
+      unifiedExtractedTooLarge: "Tổng nội dung slide vượt quá giới hạn 120.000 ký tự cho một Tờ Công Thức.",
+      filesCountLabel: "{n} tệp",
+      singleFileCountLabel: "1 tệp",
     },
   },
 };

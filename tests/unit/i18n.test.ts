@@ -123,7 +123,7 @@ describe("i18n Vietnamese & English translations", () => {
     expect(translations.en.coach.backToResults).toBe("Return to Results");
   });
 
-  it("verifies all 21 expected top-level namespaces exist on both translations.en and translations.vi", () => {
+  it("verifies all 22 expected top-level namespaces exist on both translations.en and translations.vi", () => {
     const expectedNamespaces: Array<keyof TranslationDict> = [
       "brand",
       "nav",
@@ -146,9 +146,10 @@ describe("i18n Vietnamese & English translations", () => {
       "paymentReturn",
       "tutorial",
       "common",
+      "cramFlow",
     ];
 
-    expect(expectedNamespaces).toHaveLength(21);
+    expect(expectedNamespaces).toHaveLength(22);
 
     for (const ns of expectedNamespaces) {
       expect(translations.en[ns]).toBeDefined();

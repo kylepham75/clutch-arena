@@ -2,12 +2,12 @@
   "id": "P019",
   "buys": false,
   "purchases_first_month": 0,
-  "reason_code": "trust",
-  "reason": "I've been burned by AI messing up finance and math formulas before, so a verbatim slide citation alone doesn't prove the applied formula-remix questions or AI debriefs actually calculate things right. If I still have to double-check every formula and step against my slides anyway, I'm not paying 69,000 VND for a cram pass in a normal week.",
-  "objection": "Linking back to my slide page doesn't stop the tool from misreading subscripts and fractions out of a PDF or making calculation mistakes inside applied formula-remix problems and Socratic explanations. Getting a refund later won't give me back the hours I wasted late at night before an exam if I study a broken step.",
-  "would_change_my_mind": "Testing the free starter deck on my hardest finance or calculus PDF right before finals and seeing every equation, subscript, and step-by-step remix calculation come out 100% accurate with exact slide screenshots.",
-  "price_too_cheap": 0.5,
-  "price_cheap": 1.5,
-  "price_expensive": 3,
-  "price_too_expensive": 5
+  "reason_code": "price",
+  "reason": "I can already stretch the free tier by uploading one slide deck at a time, joining shared rooms for free, and swapping past papers in my Zalo class group. Paying 49,000 VND for just 7 days feels hard to justify when a 20k-50k copy-shop past paper packet covers the whole term.",
+  "objection": "The free Contender tier isn't blocking me enough to pay—between 15-question packs, free room joins, and my friends' shared files, paying every cram week feels like wasted money unless I'm totally locked out of exporting or practicing.",
+  "would_change_my_mind": "If the pass lasted the full semester for around 49,000 VND or the free tier couldn't generate exam-style questions for my quantitative courses right before finals.",
+  "price_too_cheap": 0.3,
+  "price_cheap": 0.9,
+  "price_expensive": 1.75,
+  "price_too_expensive": 2.5
 }

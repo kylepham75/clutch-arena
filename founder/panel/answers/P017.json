@@ -2,12 +2,12 @@
   "id": "P017",
   "buys": false,
   "purchases_first_month": 0,
-  "reason_code": "habit",
-  "reason": "I already cram right before exams using free ChatGPT, NotebookLM, and campus Drive exam banks, so in a normal week I am not going to pay 49,000 VND upfront for another study tool. Even with a paused timer, paying for something when $0 tools already help me pass feels unnecessary on my budget.",
-  "objection": "I doubt it handles messy Vietnamese/English lecturer slides and scanned past-exam PDFs reliably enough to beat what I already get for $0 from NotebookLM, ChatGPT, and senior students' Drive notes, and the 15-second Arena Sprint framing makes it feel a bit like a quiz game rather than real exam prep.",
-  "would_change_my_mind": "If I hit a wall 48 hours before a hard quant midterm, ran the free 5-question preview on my actual course PDF, and saw it nail worked steps cleanly where free ChatGPT got the math wrong or blocked my uploads.",
+  "reason_code": "trust",
+  "reason": "VietQR with no saved card eases my Mindgrasp auto-renewal paranoia and 49k VND is cheap, but I never pay for a new study tool before checking real reviews on Reddit or Google. With only 48 hours before a quant midterm, I won't gamble my cram time on an unproven AI summary.",
+  "objection": "There is no third-party proof yet from real students that it actually nails professor-specific formulas without hallucinations, and the guarantee gives a retake pass instead of a cash refund if it fails me.",
+  "would_change_my_mind": "Real Reddit or Google reviews from other Vietnam or finance undergrads confirming it matched their actual midterm slides, and trying Night 1 Free on my own deck with zero formula errors.",
   "price_too_cheap": 0.5,
-  "price_cheap": 1,
-  "price_expensive": 2,
-  "price_too_expensive": 4
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
 }

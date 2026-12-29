@@ -1,4 +1,4 @@
-import type { StudyPack } from "@/lib/schemas/question";
+import { isPrototypePollutionKey, type StudyPack } from "@/lib/schemas/question";
 import type { ParsedDocument, SourceReference } from "@/lib/schemas/ingestion";
 import * as self from "./library";
 
@@ -12,6 +12,9 @@ export type SavedStudyItem = {
   pack: StudyPack;
   document: ParsedDocument;
   references?: Record<string, SourceReference>;
+  courseId?: string;
+  weekNumber?: number;
+  nightIndex?: 1 | 2 | 3;
 };
 
 export const STORAGE_KEY = "clutch:saved-packs:v1";
@@ -223,6 +226,11 @@ export function getStudyItem(id: string): SavedStudyItem | undefined {
   return readLibrary().find((i) => i.id === id);
 }
 
+export function getStudyItemsByCourse(courseId: string): SavedStudyItem[] {
+  if (!courseId || isPrototypePollutionKey(courseId)) return [];
+  return readLibrary().filter((item) => item.courseId === courseId);
+}
+
 /**
  * Saves or updates a single study item in Supabase user_study_packs table
  */
@@ -238,7 +246,7 @@ export async function syncStudyItemToCloud(item: SavedStudyItem): Promise<boolea
     } = await supabase.auth.getUser();
     if (!user) return false;
 
-    const { error } = await supabase.from("user_study_packs").upsert({
+    const payload: Record<string, unknown> = {
       id: item.id,
       user_id: user.id,
       title: item.title,
@@ -246,7 +254,12 @@ export async function syncStudyItemToCloud(item: SavedStudyItem): Promise<boolea
       pack: item.pack,
       document: item.document,
       updated_at: new Date().toISOString(),
-    });
+    };
+    if (item.courseId !== undefined) payload.course_id = item.courseId;
+    if (item.weekNumber !== undefined) payload.week_number = item.weekNumber;
+    if (item.nightIndex !== undefined) payload.night_index = item.nightIndex;
+
+    const { error } = await supabase.from("user_study_packs").upsert(payload);
 
     return !error;
   } catch {

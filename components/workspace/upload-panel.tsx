@@ -33,6 +33,7 @@ import { formatQuotaPercentBadge, formatQuotaResetCountdown } from "@/lib/pricin
 import { PricingModal } from "@/components/pricing/pricing-modal";
 import { formatRejectionError } from "@/lib/utils/format-upload-error";
 import { optimizeUploadFileIfNeeded } from "@/lib/ingestion/client-compress";
+import { SurvivalNightUpload } from "@/components/workspace/survival-night-upload";
 
 const QUOTA_EXHAUSTION_CODES = new Set([
   "COGS_CEILING_EXCEEDED",
@@ -189,6 +190,7 @@ export function UploadPanel({
   const { session, user, openAuthModal } = useAuth();
   const { tier, limits, quotaState, guestTrial, refreshQuota, updateQuotaFromResponse, updateGuestTrialFromResponse } = useUserTier();
   const isVi = siteLang === "vi";
+  const [uploadMode, setUploadMode] = useState<"survival" | "single">("single");
   const [pricingOpen, setPricingOpen] = useState(false);
   const [pricingReason, setPricingReason] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -616,6 +618,50 @@ export function UploadPanel({
         )}
       </div>
 
+      {/* Mode Switcher */}
+      <div
+        role="tablist"
+        aria-label={t.cramFlow.unifiedTitle}
+        className="mt-3 mb-4 inline-flex w-full sm:w-auto rounded-xl border border-[#e2e5dc] bg-[#fafbf9] p-1 gap-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={uploadMode === "survival"}
+          onClick={() => setUploadMode("survival")}
+          className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+            uploadMode === "survival"
+              ? "bg-[#e85d2a] text-[#18181b] shadow-2xs"
+              : "text-[#5a6452] hover:text-[#1c211a]"
+          }`}
+        >
+          <Sparkles size={13} />
+          <span>{t.cramFlow.modeSurvivalCourse}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={uploadMode === "single"}
+          onClick={() => setUploadMode("single")}
+          className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+            uploadMode === "single"
+              ? "bg-[#1c211a] text-[#fafbf9] shadow-2xs"
+              : "text-[#5a6452] hover:text-[#1c211a]"
+          }`}
+        >
+          <Layers size={13} />
+          <span>{t.cramFlow.modeSinglePack}</span>
+        </button>
+      </div>
+
+      {uploadMode === "survival" ? (
+        <SurvivalNightUpload
+          onPackGenerated={onPackGenerated}
+          onPlayPack={onPlayPack}
+          onDocumentPreviewed={onDocumentPreviewed}
+        />
+      ) : (
+        <>
       {/* Dropzone */}
       <div
         {...getRootProps()}
@@ -1113,6 +1159,8 @@ export function UploadPanel({
             </Button>
           </div>
         </div>
+      )}
+        </>
       )}
 
       <PricingModal

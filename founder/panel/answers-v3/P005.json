@@ -1,0 +1,13 @@
+{
+  "id": "P005",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "When ChatGPT Study Mode, NotebookLM, and Gemini are already free, I am not going to pay 49,000 VND (~$1.90) on first sight—especially when I can already test one file for free two nights before my midterm.",
+  "objection": "There is no proof from real students on Google or Reddit yet that this handles my lecturer's slides and exam traps noticeably better than free AI tools I already use.",
+  "would_change_my_mind": "Real reviews on Reddit or university student groups showing side-by-side examples where it nailed professor-specific quantitative formulas that ChatGPT and NotebookLM got wrong.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3,
+  "price_too_expensive": 5
+}

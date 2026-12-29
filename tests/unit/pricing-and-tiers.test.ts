@@ -195,19 +195,19 @@ describe("PPP Tier Architecture & Limits", () => {
     expect(cramPass.recommended).toBe(false);
     expect(cramPass.badgeEn).toBe("48h Exam Sprint");
     expect(TIER_LIMITS.cram_pass.maxQuestionsPerRun).toBe(30);
-    expect(TIER_LIMITS.cram_pass.maxFilesPerUpload).toBe(5);
+    expect(TIER_LIMITS.cram_pass.maxFilesPerUpload).toBe(12);
     expect(TIER_LIMITS.cram_pass.freeRegenerationsPerDeck).toBe(3);
     expect(TIER_LIMITS.cram_pass.canUseConceptRemix).toBe(true);
     expect(TIER_LIMITS.cram_pass.canExportCheatSheet).toBe(true);
     expect(TIER_LIMITS.cram_pass.canHostArenaRemix).toBe(true);
     expect(TIER_LIMITS.cram_pass.maxArenaPlayers).toBe(15);
-    expect(TIER_LIMITS.cram_pass.cogsCeilingUsd.VN).toBe(0.85);
+    expect(TIER_LIMITS.cram_pass.cogsCeilingUsd.VN).toBe(0.50);
     expect(TIER_LIMITS.cram_pass.cogsCeilingUsd.ROW).toBe(0.85);
     expect(TIER_LIMITS.cram_pass.rollingQuota.primaryWindowHours).toBe(24);
-    expect(TIER_LIMITS.cram_pass.rollingQuota.primaryBudgetUsd.VN).toBe(0.35);
+    expect(TIER_LIMITS.cram_pass.rollingQuota.primaryBudgetUsd.VN).toBe(0.25);
     expect(TIER_LIMITS.cram_pass.rollingQuota.primaryBudgetUsd.ROW).toBe(0.35);
     expect(TIER_LIMITS.cram_pass.rollingQuota.guardWindowHours).toBe(168);
-    expect(TIER_LIMITS.cram_pass.rollingQuota.guardBudgetUsd.VN).toBe(0.85);
+    expect(TIER_LIMITS.cram_pass.rollingQuota.guardBudgetUsd.VN).toBe(0.50);
     expect(TIER_LIMITS.cram_pass.rollingQuota.guardBudgetUsd.ROW).toBe(0.85);
     expect(TIER_LIMITS.cram_pass.rollingQuota.cycleCeilingApplies).toBe(true);
 
@@ -230,19 +230,19 @@ describe("PPP Tier Architecture & Limits", () => {
     expect(proMonthly.priceUsdFormatted).toBe("$7.99");
     expect(proMonthly.cycle).toBe("monthly");
     expect(TIER_LIMITS.pro_monthly.maxQuestionsPerRun).toBe(30);
-    expect(TIER_LIMITS.pro_monthly.maxFilesPerUpload).toBe(10);
+    expect(TIER_LIMITS.pro_monthly.maxFilesPerUpload).toBe(12);
     expect(TIER_LIMITS.pro_monthly.freeRegenerationsPerDeck).toBe(5);
     expect(TIER_LIMITS.pro_monthly.canUseConceptRemix).toBe(true);
     expect(TIER_LIMITS.pro_monthly.canExportCheatSheet).toBe(true);
     expect(TIER_LIMITS.pro_monthly.canHostArenaRemix).toBe(true);
     expect(TIER_LIMITS.pro_monthly.maxArenaPlayers).toBe(15);
-    expect(TIER_LIMITS.pro_monthly.cogsCeilingUsd.VN).toBe(1.50);
+    expect(TIER_LIMITS.pro_monthly.cogsCeilingUsd.VN).toBe(0.95);
     expect(TIER_LIMITS.pro_monthly.cogsCeilingUsd.ROW).toBe(1.50);
     expect(TIER_LIMITS.pro_monthly.rollingQuota.primaryWindowHours).toBe(24);
-    expect(TIER_LIMITS.pro_monthly.rollingQuota.primaryBudgetUsd.VN).toBe(0.28);
+    expect(TIER_LIMITS.pro_monthly.rollingQuota.primaryBudgetUsd.VN).toBe(0.22);
     expect(TIER_LIMITS.pro_monthly.rollingQuota.primaryBudgetUsd.ROW).toBe(0.28);
     expect(TIER_LIMITS.pro_monthly.rollingQuota.guardWindowHours).toBe(168);
-    expect(TIER_LIMITS.pro_monthly.rollingQuota.guardBudgetUsd.VN).toBe(0.55);
+    expect(TIER_LIMITS.pro_monthly.rollingQuota.guardBudgetUsd.VN).toBe(0.45);
     expect(TIER_LIMITS.pro_monthly.rollingQuota.guardBudgetUsd.ROW).toBe(0.55);
     expect(TIER_LIMITS.pro_monthly.rollingQuota.cycleCeilingApplies).toBe(true);
 
@@ -257,17 +257,17 @@ describe("PPP Tier Architecture & Limits", () => {
     expect(pro.recommended).toBe(true);
     expect(pro.badgeEn).toBe("Best Value (3x Cram Pass)");
     expect(TIER_LIMITS.pro.maxQuestionsPerRun).toBe(30);
-    expect(TIER_LIMITS.pro.maxFilesPerUpload).toBe(10);
+    expect(TIER_LIMITS.pro.maxFilesPerUpload).toBe(12);
     expect(TIER_LIMITS.pro.freeRegenerationsPerDeck).toBe(5);
     expect(TIER_LIMITS.pro.canHostArenaRemix).toBe(true);
     expect(TIER_LIMITS.pro.maxArenaPlayers).toBe(15);
-    expect(TIER_LIMITS.pro.cogsCeilingUsd.VN).toBe(3.80);
+    expect(TIER_LIMITS.pro.cogsCeilingUsd.VN).toBe(1.90);
     expect(TIER_LIMITS.pro.cogsCeilingUsd.ROW).toBe(3.80);
     expect(TIER_LIMITS.pro.rollingQuota.primaryWindowHours).toBe(24);
-    expect(TIER_LIMITS.pro.rollingQuota.primaryBudgetUsd.VN).toBe(0.40);
+    expect(TIER_LIMITS.pro.rollingQuota.primaryBudgetUsd.VN).toBe(0.28);
     expect(TIER_LIMITS.pro.rollingQuota.primaryBudgetUsd.ROW).toBe(0.40);
     expect(TIER_LIMITS.pro.rollingQuota.guardWindowHours).toBe(168);
-    expect(TIER_LIMITS.pro.rollingQuota.guardBudgetUsd.VN).toBe(0.85);
+    expect(TIER_LIMITS.pro.rollingQuota.guardBudgetUsd.VN).toBe(0.55);
     expect(TIER_LIMITS.pro.rollingQuota.guardBudgetUsd.ROW).toBe(0.85);
     expect(TIER_LIMITS.pro.rollingQuota.cycleCeilingApplies).toBe(true);
 
@@ -281,18 +281,18 @@ describe("PPP Tier Architecture & Limits", () => {
     expect(tutor.comingSoon).toBe(false);
     expect(tutor.badgeEn).toBe("For TAs & Study Guilds");
     expect(TIER_LIMITS.tutor.maxQuestionsPerRun).toBe(30);
-    expect(TIER_LIMITS.tutor.maxFilesPerUpload).toBe(10);
+    expect(TIER_LIMITS.tutor.maxFilesPerUpload).toBe(12);
     expect(TIER_LIMITS.tutor.freeRegenerationsPerDeck).toBe(5);
     expect(TIER_LIMITS.tutor.maxArenaPlayers).toBe(50);
     expect(TIER_LIMITS.tutor.hasCohortAnalytics).toBe(true);
     expect(TIER_LIMITS.tutor.canCustomWatermarkPdf).toBe(true);
-    expect(TIER_LIMITS.tutor.cogsCeilingUsd.VN).toBe(6.50);
+    expect(TIER_LIMITS.tutor.cogsCeilingUsd.VN).toBe(4.00);
     expect(TIER_LIMITS.tutor.cogsCeilingUsd.ROW).toBe(6.50);
     expect(TIER_LIMITS.tutor.rollingQuota.primaryWindowHours).toBe(24);
-    expect(TIER_LIMITS.tutor.rollingQuota.primaryBudgetUsd.VN).toBe(1.10);
+    expect(TIER_LIMITS.tutor.rollingQuota.primaryBudgetUsd.VN).toBe(0.80);
     expect(TIER_LIMITS.tutor.rollingQuota.primaryBudgetUsd.ROW).toBe(1.10);
     expect(TIER_LIMITS.tutor.rollingQuota.guardWindowHours).toBe(168);
-    expect(TIER_LIMITS.tutor.rollingQuota.guardBudgetUsd.VN).toBe(2.50);
+    expect(TIER_LIMITS.tutor.rollingQuota.guardBudgetUsd.VN).toBe(1.60);
     expect(TIER_LIMITS.tutor.rollingQuota.guardBudgetUsd.ROW).toBe(2.50);
     expect(TIER_LIMITS.tutor.rollingQuota.cycleCeilingApplies).toBe(true);
 
@@ -439,10 +439,16 @@ describe("PPP Tier Architecture & Limits", () => {
     expect(getStoredTierExpires()).toBe(futureDate);
   });
 
-  it("resolves regional COGS ceilings accurately via getRegionalCogsCeiling (unified VN & ROW)", () => {
-    expect(getRegionalCogsCeiling("pro_monthly", "VN")).toBe(1.50);
+  it("resolves regional COGS ceilings accurately via getRegionalCogsCeiling (VN tightened, ROW unchanged)", () => {
+    expect(getRegionalCogsCeiling("cram_pass", "VN")).toBe(0.50);
+    expect(getRegionalCogsCeiling("cram_pass", "ROW")).toBe(0.85);
+    expect(getRegionalCogsCeiling("pro_monthly", "VN")).toBe(0.95);
     expect(getRegionalCogsCeiling("pro_monthly", "ROW")).toBe(1.50);
-    expect(getRegionalCogsCeiling(TIER_LIMITS.pro_monthly.cogsCeilingUsd, "VN")).toBe(1.50);
+    expect(getRegionalCogsCeiling("pro", "VN")).toBe(1.90);
+    expect(getRegionalCogsCeiling("pro", "ROW")).toBe(3.80);
+    expect(getRegionalCogsCeiling("tutor", "VN")).toBe(4.00);
+    expect(getRegionalCogsCeiling("tutor", "ROW")).toBe(6.50);
+    expect(getRegionalCogsCeiling(TIER_LIMITS.pro_monthly.cogsCeilingUsd, "VN")).toBe(0.95);
     expect(getRegionalCogsCeiling(TIER_LIMITS.pro_monthly.cogsCeilingUsd, "ROW")).toBe(1.50);
     expect(getRegionalCogsCeiling(1.5, "VN")).toBe(1.5);
     expect(getRegionalCogsCeiling(1.5, "ROW")).toBe(1.5);
@@ -965,24 +971,32 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
     expect(getRegionalWindowBudget("contender", "VN")).toBe(0.08);
     expect(getRegionalGuardBudget("contender", "VN")).toBe(0.32);
 
-    expect(getRegionalWindowBudget("cram_pass", "VN")).toBe(0.35);
+    expect(getRegionalCogsCeiling("cram_pass", "VN")).toBe(0.50);
+    expect(getRegionalCogsCeiling("cram_pass", "ROW")).toBe(0.85);
+    expect(getRegionalWindowBudget("cram_pass", "VN")).toBe(0.25);
     expect(getRegionalWindowBudget("cram_pass", "ROW")).toBe(0.35);
-    expect(getRegionalGuardBudget("cram_pass", "VN")).toBe(0.85);
+    expect(getRegionalGuardBudget("cram_pass", "VN")).toBe(0.50);
     expect(getRegionalGuardBudget("cram_pass", "ROW")).toBe(0.85);
 
-    expect(getRegionalWindowBudget("pro_monthly", "VN")).toBe(0.28);
+    expect(getRegionalCogsCeiling("pro_monthly", "VN")).toBe(0.95);
+    expect(getRegionalCogsCeiling("pro_monthly", "ROW")).toBe(1.50);
+    expect(getRegionalWindowBudget("pro_monthly", "VN")).toBe(0.22);
     expect(getRegionalWindowBudget("pro_monthly", "ROW")).toBe(0.28);
-    expect(getRegionalGuardBudget("pro_monthly", "VN")).toBe(0.55);
+    expect(getRegionalGuardBudget("pro_monthly", "VN")).toBe(0.45);
     expect(getRegionalGuardBudget("pro_monthly", "ROW")).toBe(0.55);
 
-    expect(getRegionalWindowBudget("pro", "VN")).toBe(0.40);
+    expect(getRegionalCogsCeiling("pro", "VN")).toBe(1.90);
+    expect(getRegionalCogsCeiling("pro", "ROW")).toBe(3.80);
+    expect(getRegionalWindowBudget("pro", "VN")).toBe(0.28);
     expect(getRegionalWindowBudget("pro", "ROW")).toBe(0.40);
-    expect(getRegionalGuardBudget("pro", "VN")).toBe(0.85);
+    expect(getRegionalGuardBudget("pro", "VN")).toBe(0.55);
     expect(getRegionalGuardBudget("pro", "ROW")).toBe(0.85);
 
-    expect(getRegionalWindowBudget("tutor", "VN")).toBe(1.10);
+    expect(getRegionalCogsCeiling("tutor", "VN")).toBe(4.00);
+    expect(getRegionalCogsCeiling("tutor", "ROW")).toBe(6.50);
+    expect(getRegionalWindowBudget("tutor", "VN")).toBe(0.80);
     expect(getRegionalWindowBudget("tutor", "ROW")).toBe(1.10);
-    expect(getRegionalGuardBudget("tutor", "VN")).toBe(2.50);
+    expect(getRegionalGuardBudget("tutor", "VN")).toBe(1.60);
     expect(getRegionalGuardBudget("tutor", "ROW")).toBe(2.50);
 
     expect(formatQuotaPercentBadge(75, false)).toBe("75% AI quota remaining");
@@ -994,20 +1008,20 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
 
   it("enforces 24h primary rolling window + 7d (168h) weekly guard + finite cycle ceiling for paid tiers", async () => {
     const userId = "paid-rolling-user";
-    // pro_monthly VN: 24h window = $0.28, 7d guard = $0.55, cycle ceiling = $1.50
+    // pro_monthly VN: 24h window = $0.22, 7d guard = $0.45, cycle ceiling = $0.95
     const initialSnap = await getRollingQuotaSnapshot(userId, "pro_monthly", "VN", BASE_NOW);
     expect(initialSnap.remainingPct).toBe(100);
     expect(initialSnap.windowHours).toBe(24);
     expect(initialSnap.bottleneckScope).toBe("window");
 
-    // Spend full 24h window ($0.28) across operations
+    // Spend full 24h window ($0.22) across operations
     const r1 = await checkAndReserveDeckQuota(userId, "pro_monthly", "paid-deck-1", {
-      estimatedCostUsd: 0.28,
+      estimatedCostUsd: 0.22,
       region: "VN",
       nowMs: BASE_NOW,
     });
     expect(r1.allowed).toBe(true);
-    await recordDeckGenerationCogs(userId, "pro_monthly", 0.28, 0.28, "VN", BASE_NOW);
+    await recordDeckGenerationCogs(userId, "pro_monthly", 0.22, 0.22, "VN", BASE_NOW);
 
     // Exhausted within 24h window
     const blockedIn24h = await checkAndReserveDeckQuota(userId, "pro_monthly", "paid-deck-2", {
@@ -1018,39 +1032,54 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
     expect(blockedIn24h.reason).toBe("COGS_CEILING_EXCEEDED");
     expect(blockedIn24h.quota.remainingPct).toBe(0);
 
-    // Advance 24h: 24h window rolls over, remaining weekly guard is $0.55 - $0.28 = $0.27
+    // Advance 24h: 24h window rolls over, remaining weekly guard is $0.45 - $0.22 = $0.23
     const after24h = BASE_NOW + 24 * 3_600_000 + 1000;
     const snap24h = await getRollingQuotaSnapshot(userId, "pro_monthly", "VN", after24h);
-    expect(snap24h.windowRemainingUsd).toBe(0.28);
-    expect(snap24h.guardRemainingUsd).toBe(0.27);
-    expect(snap24h.bottleneckScope).toBe("weekly");
-    expect(snap24h.windowHours).toBe(168);
+    expect(snap24h.windowRemainingUsd).toBe(0.22);
+    expect(snap24h.guardRemainingUsd).toBe(0.23);
+    expect(snap24h.bottleneckScope).toBe("window");
+    expect(snap24h.windowHours).toBe(24);
 
-    // Spend remaining $0.27 of weekly guard
+    // Spend full second 24h window ($0.22), leaving $0.01 in weekly guard
     const r2 = await checkAndReserveDeckQuota(userId, "pro_monthly", "paid-deck-3", {
-      estimatedCostUsd: 0.27,
+      estimatedCostUsd: 0.22,
       region: "VN",
       nowMs: after24h,
     });
     expect(r2.allowed).toBe(true);
-    await recordDeckGenerationCogs(userId, "pro_monthly", 0.27, 0.27, "VN", after24h);
+    await recordDeckGenerationCogs(userId, "pro_monthly", 0.22, 0.22, "VN", after24h);
 
-    // Even after another 24h (at 48h), 7d weekly guard ($0.55) is still exhausted!
+    // Advance another 24h (at 48h): spend remaining $0.01 of weekly guard on notes
     const after48h = BASE_NOW + 48 * 3_600_000 + 2000;
-    const blockedByWeekly = await checkAndReserveDeckQuota(userId, "pro_monthly", "paid-deck-4", {
+    const snap48h = await getRollingQuotaSnapshot(userId, "pro_monthly", "VN", after48h);
+    expect(snap48h.guardRemainingUsd).toBe(0.01);
+    expect(snap48h.bottleneckScope).toBe("weekly");
+    expect(snap48h.windowHours).toBe(168);
+
+    const r3 = await checkAndReserveDeckQuota(userId, "pro_monthly", "paid-notes-3", {
+      actionKind: "notes",
+      estimatedCostUsd: 0.01,
       region: "VN",
       nowMs: after48h,
+    });
+    expect(r3.allowed).toBe(true);
+    await recordDeckGenerationCogs(userId, "pro_monthly", 0.01, 0.01, "VN", after48h);
+
+    // 7d weekly guard ($0.45) is now exhausted!
+    const blockedByWeekly = await checkAndReserveDeckQuota(userId, "pro_monthly", "paid-deck-4", {
+      region: "VN",
+      nowMs: after48h + 1000,
     });
     expect(blockedByWeekly.allowed).toBe(false);
     expect(blockedByWeekly.quota.bottleneckScope).toBe("weekly");
     expect(blockedByWeekly.quota.remainingPct).toBe(0);
 
-    // After 7d (168h), weekly guard resets ($0.55) and 24h window ($0.28) replenishes to 100% since cycleRemainingUsd ($0.95) >= $0.55
+    // After 7d (168h), weekly guard resets ($0.45) and 24h window ($0.22) replenishes to 100% since cycleRemainingUsd ($0.50) >= $0.45
     const after7d = BASE_NOW + 168 * 3_600_000 + 5000;
     const snap7d = await getRollingQuotaSnapshot(userId, "pro_monthly", "VN", after7d);
-    expect(snap7d.windowRemainingUsd).toBe(0.28);
-    expect(snap7d.guardRemainingUsd).toBe(0.55);
-    expect(snap7d.cycleRemainingUsd).toBe(0.95);
+    expect(snap7d.windowRemainingUsd).toBe(0.22);
+    expect(snap7d.guardRemainingUsd).toBe(0.45);
+    expect(snap7d.cycleRemainingUsd).toBe(0.50);
     expect(snap7d.bottleneckScope).toBe("window");
     expect(snap7d.remainingPct).toBe(100);
     expect(snap7d.weeklyRemainingPct).toBe(100);
@@ -1059,8 +1088,8 @@ describe("Rolling % Quota Windows, Guards, Shared Pool & Regeneration Allowances
   it("enforces finite cycle cogsCeilingUsd backstop across rolling windows on paid tiers", async () => {
     const userId = "paid-cycle-backstop";
     const ledger = await getUserQuotaLedger(userId, "cram_pass", "VN", BASE_NOW);
-    // cram_pass VN cycle ceiling = $0.85; simulate $0.84 already spent across prior days
-    ledger.cogsSpentUsd = 0.84;
+    // cram_pass VN cycle ceiling = $0.50; simulate $0.49 already spent across prior days
+    ledger.cogsSpentUsd = 0.49;
     ledger.windowSpentUsd = 0;
     ledger.weeklySpentUsd = 0;
     await saveUserQuotaLedger(ledger);
@@ -1449,36 +1478,36 @@ describe("Pre-Flight COGS Ceiling & Progressive 4-Tier Degradation Ladder", () =
     expect(status.bannerNotice).toContain("Subscription deck generation budget reached for this period");
   });
 
-  it("enforces unified COGS degradation ceilings (VN & ROW: $3.80 for Semester Pro)", () => {
+  it("enforces regional COGS degradation ceilings (VN: $1.90, ROW: $3.80 for Semester Pro)", () => {
     const proCeiling = TIER_LIMITS.pro.cogsCeilingUsd;
 
-    // VN Region: ceiling is $3.80
-    const vnFull = evaluateCogsDegradation(1.0, proCeiling, 0, 0, "VN");
-    expect(vnFull.ceilingUsd).toBe(3.8);
+    // VN Region: ceiling is $1.90
+    const vnFull = evaluateCogsDegradation(0.5, proCeiling, 0, 0, "VN");
+    expect(vnFull.ceilingUsd).toBe(1.9);
     expect(vnFull.mode).toBe("full");
 
-    // VN Region: reaches gentle degradation at $2.66 (70% of $3.80)
-    const vnGentle = evaluateCogsDegradation(2.66, proCeiling, 0, 0, "VN");
-    expect(vnGentle.ceilingUsd).toBe(3.8);
+    // VN Region: reaches gentle degradation at $1.33 (70% of $1.90)
+    const vnGentle = evaluateCogsDegradation(1.33, proCeiling, 0, 0, "VN");
+    expect(vnGentle.ceilingUsd).toBe(1.9);
     expect(vnGentle.utilizationRatio).toBe(0.7);
     expect(vnGentle.mode).toBe("gentle");
     expect(vnGentle.targetQuestionCount).toBe(20);
 
-    // VN Region: reaches hard degradation at $3.43 with estimated incoming call (90%+)
-    const vnHard = evaluateCogsDegradation(3.43, proCeiling, 0.01, 0, "VN");
-    expect(vnHard.ceilingUsd).toBe(3.8);
+    // VN Region: reaches hard degradation at $1.72 with estimated incoming call (>90% of $1.90)
+    const vnHard = evaluateCogsDegradation(1.72, proCeiling, 0.01, 0, "VN");
+    expect(vnHard.ceilingUsd).toBe(1.9);
     expect(vnHard.utilizationRatio).toBeGreaterThan(0.9);
     expect(vnHard.mode).toBe("hard");
     expect(vnHard.targetQuestionCount).toBe(15);
     expect(vnHard.allowVisionOcr).toBe(false);
 
     // VN Region: halted when exceeding ceiling (> 100%)
-    const vnHalted = evaluateCogsDegradation(3.85, proCeiling, 0, 0, "VN");
-    expect(vnHalted.ceilingUsd).toBe(3.8);
+    const vnHalted = evaluateCogsDegradation(1.95, proCeiling, 0, 0, "VN");
+    expect(vnHalted.ceilingUsd).toBe(1.9);
     expect(vnHalted.mode).toBe("halted");
     expect(vnHalted.serveCachedPoolsOnly).toBe(true);
 
-    // ROW Region: matches unified $3.80 ceiling
+    // ROW Region: remains unchanged at $3.80 ceiling
     const rowUnderCeiling = evaluateCogsDegradation(1.0, proCeiling, 0, 0, "ROW");
     expect(rowUnderCeiling.ceilingUsd).toBe(3.8);
     expect(rowUnderCeiling.mode).toBe("full");
@@ -1686,10 +1715,10 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
   it("steps down a cram_pass user from Priority Sonnet (0.098) to Eco Haiku (0.028) at <=30% remaining and halts when exhausted", async () => {
     const userId = "cram-eco-user";
     const ledger = await getUserQuotaLedger(userId, "cram_pass", "VN");
-    // cram_pass VN 24h window budget = $0.35. Spend $0.10 -> reserving $0.098 keeps remaining >30% (43%)
-    ledger.windowSpentUsd = 0.10;
-    ledger.weeklySpentUsd = 0.10;
-    ledger.cogsSpentUsd = 0.10;
+    // cram_pass VN 24h window budget = $0.25. Spend $0.05 -> reserving $0.098 keeps remaining >30% (41%)
+    ledger.windowSpentUsd = 0.05;
+    ledger.weeklySpentUsd = 0.05;
+    ledger.cogsSpentUsd = 0.05;
     await saveUserQuotaLedger(ledger);
 
     // Priority Sonnet ($0.098) when remaining stays > 30%
@@ -1701,11 +1730,11 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
     expect(resSonnet.reservedCostUsd).toBe(0.098);
     await recordDeckGenerationCogs(userId, "cram_pass", 0.098, 0.098, "VN");
 
-    // Advance spent to $0.25 / $0.35 -> remaining = $0.10 (~29% <= 30% Eco mode!)
+    // Advance spent to $0.18 / $0.25 -> remaining = $0.07 (28% <= 30% Eco mode!)
     const ecoLedger = await getUserQuotaLedger(userId, "cram_pass", "VN");
-    ecoLedger.windowSpentUsd = 0.25;
-    ecoLedger.weeklySpentUsd = 0.25;
-    ecoLedger.cogsSpentUsd = 0.25;
+    ecoLedger.windowSpentUsd = 0.18;
+    ecoLedger.weeklySpentUsd = 0.18;
+    ecoLedger.cogsSpentUsd = 0.18;
     await saveUserQuotaLedger(ecoLedger);
 
     const resEco = await checkAndReserveDeckQuota(userId, "cram_pass", "deck-eco-2", {
@@ -1717,11 +1746,11 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
     expect(resEco.reservedCostUsd).toBe(0.028);
     await recordDeckGenerationCogs(userId, "cram_pass", 0.028, 0.028, "VN");
 
-    // Exhaust full $0.35 window
+    // Exhaust full $0.25 window
     const finalLedger = await getUserQuotaLedger(userId, "cram_pass", "VN");
-    finalLedger.windowSpentUsd = 0.35;
-    finalLedger.weeklySpentUsd = 0.35;
-    finalLedger.cogsSpentUsd = 0.35;
+    finalLedger.windowSpentUsd = 0.25;
+    finalLedger.weeklySpentUsd = 0.25;
+    finalLedger.cogsSpentUsd = 0.25;
     await saveUserQuotaLedger(finalLedger);
 
     const blocked = await checkAndReserveDeckQuota(userId, "cram_pass", "deck-halted-3", {
@@ -1736,10 +1765,10 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
   it("steps down a pro_monthly user from Priority Sonnet (0.098) to Eco Haiku (0.028) at <=30% remaining", async () => {
     const userId = "pro-monthly-eco-user";
     const ledger = await getUserQuotaLedger(userId, "pro_monthly", "VN");
-    // pro_monthly VN 24h window budget = $0.28. Spend $0.08 -> reserving $0.098 leaves $0.102 (~36% > 30%)
-    ledger.windowSpentUsd = 0.08;
-    ledger.weeklySpentUsd = 0.08;
-    ledger.cogsSpentUsd = 0.08;
+    // pro_monthly VN 24h window budget = $0.22. Spend $0.05 -> reserving $0.098 leaves $0.072 (~33% > 30%)
+    ledger.windowSpentUsd = 0.05;
+    ledger.weeklySpentUsd = 0.05;
+    ledger.cogsSpentUsd = 0.05;
     await saveUserQuotaLedger(ledger);
 
     // Priority Sonnet ($0.098)
@@ -1751,11 +1780,11 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
     expect(resSonnet.reservedCostUsd).toBe(0.098);
     await recordDeckGenerationCogs(userId, "pro_monthly", 0.098, 0.098, "VN");
 
-    // Advance spent to $0.20 / $0.28 -> remaining = $0.08 (~29% <= 30%): Eco Haiku step-down ($0.028)
+    // Advance spent to $0.16 / $0.22 -> remaining = $0.06 (~27% <= 30%): Eco Haiku step-down ($0.028)
     const ecoLedger = await getUserQuotaLedger(userId, "pro_monthly", "VN");
-    ecoLedger.windowSpentUsd = 0.20;
-    ecoLedger.weeklySpentUsd = 0.20;
-    ecoLedger.cogsSpentUsd = 0.20;
+    ecoLedger.windowSpentUsd = 0.16;
+    ecoLedger.weeklySpentUsd = 0.16;
+    ecoLedger.cogsSpentUsd = 0.16;
     await saveUserQuotaLedger(ecoLedger);
 
     const resEco = await checkAndReserveDeckQuota(userId, "pro_monthly", "pm-eco-2", {
@@ -1770,10 +1799,10 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
   it("steps down a pro (semester) user from Priority Sonnet (0.098) to Eco Haiku (0.028) at <=30% remaining", async () => {
     const userId = "pro-semester-eco-user";
     const ledger = await getUserQuotaLedger(userId, "pro", "VN");
-    // pro VN 24h window = $0.40. At $0.15 spent, reserving $0.098 leaves $0.152 (38% > 30%): Sonnet ($0.098)
-    ledger.windowSpentUsd = 0.15;
-    ledger.weeklySpentUsd = 0.15;
-    ledger.cogsSpentUsd = 0.15;
+    // pro VN 24h window = $0.28. At $0.08 spent, reserving $0.098 leaves $0.102 (~36% > 30%): Sonnet ($0.098)
+    ledger.windowSpentUsd = 0.08;
+    ledger.weeklySpentUsd = 0.08;
+    ledger.cogsSpentUsd = 0.08;
     await saveUserQuotaLedger(ledger);
 
     const resSonnet = await checkAndReserveDeckQuota(userId, "pro", "pro-sonnet-1", {
@@ -1784,11 +1813,11 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
     expect(resSonnet.reservedCostUsd).toBe(0.098);
     await recordDeckGenerationCogs(userId, "pro", 0.098, 0.098, "VN");
 
-    // Advance spent to $0.29 / $0.40 (~28% remaining <= 30%): Eco Haiku ($0.028)
+    // Advance spent to $0.20 / $0.28 (~29% remaining <= 30%): Eco Haiku ($0.028)
     const ecoLedger = await getUserQuotaLedger(userId, "pro", "VN");
-    ecoLedger.windowSpentUsd = 0.29;
-    ecoLedger.weeklySpentUsd = 0.29;
-    ecoLedger.cogsSpentUsd = 0.29;
+    ecoLedger.windowSpentUsd = 0.20;
+    ecoLedger.weeklySpentUsd = 0.20;
+    ecoLedger.cogsSpentUsd = 0.20;
     await saveUserQuotaLedger(ecoLedger);
 
     const resEco = await checkAndReserveDeckQuota(userId, "pro", "pro-eco-2", {
@@ -1801,7 +1830,7 @@ describe("Eco-Mode (<=30% Remaining) Step-Down & Rolling Budget Exhaustion", () 
 
     // Exhaust completely -> COGS_CEILING_EXCEEDED
     const exhausted = await getUserQuotaLedger(userId, "pro", "VN");
-    exhausted.windowSpentUsd = 0.40;
+    exhausted.windowSpentUsd = 0.28;
     await saveUserQuotaLedger(exhausted);
 
     const blocked = await checkAndReserveDeckQuota(userId, "pro", "pro-blocked-3", {
@@ -2223,7 +2252,7 @@ describe("PricingView Pure Helpers & Interactive UI", () => {
     expect(isPlanIncludedForTier("tutor", "tutor")).toBe(false);
   });
 
-  it("renders Personal 3-card split by default and switches to Team 2-card split", () => {
+  it("renders Personal 4-card split with Exam Squad by default and switches to centered Team 1-card split (Tutor & Guild hidden)", () => {
     cookieJar.clutch_region = "ROW";
     const view = mountComponent<PricingViewProps>(PricingView, { variant: "page" });
 
@@ -2234,12 +2263,14 @@ describe("PricingView Pure Helpers & Interactive UI", () => {
       expect(teamTab?.props["aria-selected"]).toBe(false);
 
       const personalArticles = view.getArticles();
-      expect(personalArticles).toHaveLength(3);
+      expect(personalArticles).toHaveLength(4);
       const personalText = view.getText();
       expect(personalText).toContain("Free");
       expect(personalText).toContain("7-Day Cram Pass");
+      expect(personalText).toContain("Exam Squad (3-Pack)");
+      expect(personalText).toContain("Best for 3 Friends");
       expect(personalText).toContain("Clutch Pro");
-      expect(personalText).not.toContain("Exam Squad (3-Pack)");
+      expect(personalText).toContain("Free Retake Cram Pass Guarantee");
       expect(personalText).not.toContain("Tutor & Guild");
 
       // Switch to Team tab
@@ -2248,10 +2279,10 @@ describe("PricingView Pure Helpers & Interactive UI", () => {
       expect(view.findTab("Personal")?.props["aria-selected"]).toBe(false);
 
       const teamArticles = view.getArticles();
-      expect(teamArticles).toHaveLength(2);
+      expect(teamArticles).toHaveLength(1);
       const teamCardsText = teamArticles.map(extractNodeText).join(" ");
       expect(teamCardsText).toContain("Exam Squad (3-Pack)");
-      expect(teamCardsText).toContain("Tutor & Guild");
+      expect(teamCardsText).not.toContain("Tutor & Guild");
       expect(teamCardsText).toContain("~$3.00 / student");
       expect(teamCardsText).not.toContain("Clutch Pro");
       expect(teamCardsText).not.toContain("Try Clutch Arena");

@@ -1,0 +1,13 @@
+{
+  "id": "P015",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "I don't hand over my card to a brand-new study tool before checking Reddit or Google reviews, and in a normal week I'm not paying just to find out if it messes up my professor's equations. Even with a refund guarantee, a wrong sign or broken LaTeX on an exam costs way more than $3.99.",
+  "objection": "Every AI study app claims it won't hallucinate, but Turbo AI burned me on formulas—I have zero proof this actually preserves my prof's exact notation and messy slide math without silently warping a symbol.",
+  "would_change_my_mind": "Seeing real Reddit threads from other quant/finance students confirming zero formula errors, plus running my professor's hardest slide deck through the free tier first and watching every equation match line-for-line.",
+  "price_too_cheap": 1,
+  "price_cheap": 3,
+  "price_expensive": 10,
+  "price_too_expensive": 18
+}

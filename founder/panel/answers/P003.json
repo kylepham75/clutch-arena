@@ -2,12 +2,12 @@
   "id": "P003",
   "buys": false,
   "purchases_first_month": 0,
-  "reason_code": "habit",
-  "reason": "I already drop slides into ChatGPT or NotebookLM and share past-exam summaries in my Zalo study group for free, so in a normal week I wouldn't pay for a new cram site, especially when joining friends' Arena rooms and testing one PDF are free anyway.",
-  "objection": "Even with an untimed toggle, 'Clutch Arena' still feels like a timed quiz app on top of AI math, and I don't trust a 60-second pack to match my lecturer's exact quant formulas or conventions when an exam is on the line.",
-  "would_change_my_mind": "If I had a brutal quant exam in 48 hours and testing the free preview on our actual past paper nailed my professor's exact steps cleaner and faster than ChatGPT.",
-  "price_too_cheap": 0.5,
-  "price_cheap": 1.5,
-  "price_expensive": 3.5,
-  "price_too_expensive": 6
+  "reason_code": "price",
+  "reason": "Paying $3.99 for a pass that expires in 7 days feels hard to justify when my study group already shares past-paper links and notes for free on Discord and Messenger. In a normal week I'm not paying for a 7-day timer, and even splitting the $8.99 squad pack feels steep for compressed slide summaries.",
+  "objection": "Is $3.99 for just 7 days actually worth it compared to a cheap past-paper packet or the shared study packs my classmates and I already pass around?",
+  "would_change_my_mind": "If the free Night 1 sheet nailed my professor's exact formulas and the $8.99 3-seat squad pack covered the whole semester instead of expiring in 7 days.",
+  "price_too_cheap": 1,
+  "price_cheap": 2,
+  "price_expensive": 5,
+  "price_too_expensive": 10
 }

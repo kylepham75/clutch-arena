@@ -1,55 +1,29 @@
 {
-  "business": "Clutch Arena",
-  "unit": "paid order",
-  "price": 4.85,
+  "business": "Clutch Arena (Live 2026-12-26 Prices, Blended VN/ROW Order)",
+  "unit": "paid order (blended 60% VN / 40% ROW)",
+  "price": 4.71,
   "variable": [
-    {
-      "label": "OpenRouter AI generation & SymPy verifier (w/ 50% squad/course cache hit)",
-      "cost": 0.16
-    },
-    {
-      "label": "Free 5-question proof preview subsidy (8 free previews per paid order)",
-      "cost": 0.14
-    },
-    {
-      "label": "Verified Math Guarantee reserve (modeled at 3% claim rate + bonus pass AI cost)",
-      "cost": 0.12
-    },
-    {
-      "label": "Blended payment gateway fee (60% PayOS VietQR ~$0.05 + 40% ROW MoR 5%+$0.50)",
-      "cost": 0.33
-    },
-    {
-      "label": "Supabase DB, storage & SSE relay bandwidth per paid cycle",
-      "cost": 0.05
-    }
+    {"label": "Paid-order AI & Vision OCR (Haiku/DeepSeek/Mistral + occasional Sonnet, ~25% cache hit, est.)", "cost": 0.18},
+    {"label": "Free-tier 15Q starter AI amortized (est. 10 free users @ $0.025/user per paid order)", "cost": 0.25},
+    {"label": "Payment fees (60% PayOS ~350 VND/$0.014 + 40% Polar Starter 5.75%+$0.50)", "cost": 0.36},
+    {"label": "Refund / accuracy-guarantee reserve (3% of ticket, est.)", "cost": 0.14},
+    {"label": "Metered DB / Upstash / Durable Object share (est.)", "cost": 0.05}
   ],
   "fixed_monthly": [
-    {
-      "label": "Vercel Pro + Supabase Pro base infrastructure (Roadmap model)",
-      "cost": 45.0
-    },
-    {
-      "label": "Google One Pro (120,000 VND = $4.65 actual) + domain & telemetry reserve",
-      "cost": 25.0
-    },
-    {
-      "label": "Campus creator & TA study-room seeding pool (Roadmap model)",
-      "cost": 300.0
-    }
+    {"label": "Vercel Pro (1 deploying seat)", "cost": 20},
+    {"label": "Supabase Pro (100k MAU, 8GB DB, daily backups)", "cost": 25},
+    {"label": "Cloudflare Workers Paid (Arena Durable Objects)", "cost": 5},
+    {"label": "Upstash Redis PAYG (est.)", "cost": 5},
+    {"label": "Domain, email & misc tools (est.)", "cost": 15},
+    {"label": "Campus seeding & creator micro-budget (planned, unlocked post-test)", "cost": 300}
   ],
   "startup": [
-    {
-      "label": "OpenRouter AI credit consumed during pre-launch build & testing",
-      "cost": 20.0
-    },
-    {
-      "label": "Pre-launch Google One Pro (1 month @ 120,000 VND / 25,800 FX)",
-      "cost": 4.65
-    }
+    {"label": "OpenRouter prepaid API credits (loaded)", "cost": 15},
+    {"label": "Registration / tax setup & live penny tests (est.)", "cost": 50},
+    {"label": "Initial launch demo & campus print assets (est.)", "cost": 35}
   ],
   "days_per_month": 30,
   "capacity_per_day": 200,
   "plan_per_day": 5.0,
-  "ramp_per_day": [1.8, 2.4, 1.4, 3.5, 5.0, 6.8, 4.0, 2.2, 4.0, 6.2, 7.2, 8.5]
+  "ramp_per_day": [1.5, 1.0, 3.5, 5.0, 4.5, 1.5, 1.8, 2.5, 3.5, 6.0, 7.5, 8.0]
 }

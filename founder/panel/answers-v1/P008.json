@@ -3,11 +3,11 @@
   "buys": false,
   "purchases_first_month": 0,
   "reason_code": "habit",
-  "reason": "Zero auto-renewal via VietQR fixes my biggest annoyance with study apps so I'd check out the free 1-file starter deck, but I wouldn't pay 69,000 VND right away. On ~$2,000 a year, my classmates and I already pool summarized PDFs in Zalo and stick to past exam prep, plus I can join live /arena rooms for free.",
-  "objection": "With only 48 hours before my Corporate Finance midterm, a verbatim citation guarantee doesn't tell me whether the AI's formula-remix questions actually match my professor's exam style—and if one classmate generates and shares the 2-page PDF in our group chat, there's no reason for me to buy my own pass.",
-  "would_change_my_mind": "Trying the free 1-file starter deck on my hardest lecture slides (or seeing a classmate's /arena room) and seeing the applied formula questions genuinely match our midterm problem style so 69,000 VND clearly saves me hours across all 150+ slides.",
-  "price_too_cheap": 0.5,
-  "price_cheap": 1.5,
-  "price_expensive": 2.5,
-  "price_too_expensive": 4
+  "reason": "I already keep free ChatGPT and NotebookLM open for my slides, and in a normal week I'm not paying 49,000 VND (~$1.90) for quizzes I can prompt myself. Even for group study, the free 8-player room already fits my 2-4 classmates on Zalo.",
+  "objection": "Why pay when ChatGPT Study Mode, NotebookLM, and Gemini are free, especially when our study group already shares past-paper links and can use the free tier together?",
+  "would_change_my_mind": "If we were 48 hours from a tough quant midterm and a free preview proved the LaTeX formula cheat sheet and Concept Remix drills catch slide traps that NotebookLM misses.",
+  "price_too_cheap": 0.4,
+  "price_cheap": 1.0,
+  "price_expensive": 2.0,
+  "price_too_expensive": 4.0
 }

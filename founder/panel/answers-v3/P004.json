@@ -1,0 +1,13 @@
+{
+  "id": "P004",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already drop my lecture PDFs into free NotebookLM, Gemini, and ChatGPT Study Mode to pull formulas and generate practice drills, so paying $3.99 for 7 days feels unnecessary. Even as a study-group leader, I resist paying for study apps when free AI and a 20k-50k copy-shop past paper packet cover what I need.",
+  "objection": "Why pay $3.99 for just 7 days when free Gemini or NotebookLM already reads my slides for $0, and I have no proof the generated drills match my professor's real exam traps better than past papers?",
+  "would_change_my_mind": "Trying my actual math-heavy slides on the free tier and seeing zero broken LaTeX, exact lecturer notation, and noticeably sharper exam-trap drills than ChatGPT gives—at a price closer to a cheap copy-shop packet or split across my study group for finals.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 2.5,
+  "price_too_expensive": 4
+}

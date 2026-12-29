@@ -1,0 +1,13 @@
+{
+  "id": "P012",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already have free ChatGPT and NotebookLM open all day for my slides, so paying 49,000 VND for another study app in a normal week feels unnecessary. After getting burned by Quizlet and Mindgrasp trials before, I'm not spending money on a study tool when free AI gets me 90% of the way there.",
+  "objection": "Why pay at all when ChatGPT Study Mode, NotebookLM, and Gemini are free, especially when the pass still mentions 'percentage quotas' that sound like I might hit a wall right before my exam?",
+  "would_change_my_mind": "If I ran my toughest Corporate Finance or Econometrics slides through the free tier 48 hours before a midterm and saw it nail my lecturer's exact notation and math where ChatGPT messed them up.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1,
+  "price_expensive": 2.5,
+  "price_too_expensive": 4
+}

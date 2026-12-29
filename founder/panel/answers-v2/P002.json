@@ -1,0 +1,13 @@
+{
+  "id": "P002",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I always stretch free tiers as far as they go, so I'd grab the 15-question free pack first and see if that's already enough instead of paying $3.99 right away. Even if I wanted the full pass, I wouldn't put my card into a new study site without checking Google and Reddit reviews first.",
+  "objection": "Between the 15-question free pack and free tools I already use, paying $3.99 feels unnecessary unless I'm completely blocked, and I don't trust an unfamiliar site with my card before seeing real student reviews on Reddit.",
+  "would_change_my_mind": "Finding genuine Reddit threads from quant students confirming the LaTeX cheat sheets have zero errors, and actually hitting a wall 48 hours before a tough exam where the 15 free questions aren't enough.",
+  "price_too_cheap": 0.99,
+  "price_cheap": 1.99,
+  "price_expensive": 4.99,
+  "price_too_expensive": 7.99
+}

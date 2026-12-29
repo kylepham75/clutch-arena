@@ -1,0 +1,13 @@
+{
+  "id": "P017",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "In a normal week I'm not paying for a brand-new cram tool I can't find Google or Reddit reviews on yet, especially when I only scramble for study tools 48 hours before an exam. Even though VietQR means no card on file or auto-renewal, I'd at most bookmark the free tier to test later rather than pay upfront.",
+  "objection": "I've been burned by study apps like Quizlet and Mindgrasp before, and without real student reviews on Reddit or Google I don't know if the formula sheet will actually match my lecturer's slides or waste my limited cram time.",
+  "would_change_my_mind": "Real Reddit or university-group reviews from students confirming it nailed their professor's exact formulas, right when I'm two nights out from a midterm and hit the free tier's 1-file limit.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
+}

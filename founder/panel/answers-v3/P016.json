@@ -1,0 +1,13 @@
+{
+  "id": "P016",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "need",
+  "reason": "In a normal week I'm not spending 49,000 VND (~$1.90) on a cram pass when I only study two nights before a midterm and the 0đ Contender tier already gives me 15 questions for free.",
+  "objection": "If my whole Corporate Finance or Micro midterm is in one 100-150 slide PDF, I suspect the free 15-question pack plus seniors' past exam papers and free AI tools will already be enough without paying.",
+  "would_change_my_mind": "If the midterm covers 4-5 separate slide decks and I hit the 1-file/1-section note limit at midnight two days before the exam, I'd pay 49,000 VND via VietQR for the 7-day pass.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3.0,
+  "price_too_expensive": 5.0
+}

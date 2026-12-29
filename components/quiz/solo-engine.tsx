@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
@@ -11,18 +12,14 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
-  FileSpreadsheet,
-  FileText,
   Flame,
   GraduationCap,
   Heart,
   Keyboard,
   Layers3,
-  Lightbulb,
   ListChecks,
   Pause,
   Play,
-  RotateCcw,
   ShieldCheck,
   Target,
   Trophy,
@@ -50,14 +47,13 @@ import { TimerBar } from "./timer-bar";
 import { QuestionCard } from "./question-card";
 import { FeedbackCard } from "./feedback-card";
 import { RunSummary } from "./run-summary";
+import { ExamCramFlow } from "./exam-cram-flow";
 import { DocumentViewer } from "@/components/workspace/document-viewer";
-import { UploadPanel } from "@/components/workspace/upload-panel";
 import { CoachPanel } from "@/components/workspace/coach-panel";
-import { ClutchNotesPanel } from "@/components/notes/clutch-notes-panel";
+import { SurvivalNightUpload } from "@/components/workspace/survival-night-upload";
 import { LibraryDialog } from "@/components/workspace/library-dialog";
 import { PackShareDialog } from "@/components/workspace/pack-share-dialog";
 import { FlashcardReview } from "@/components/quiz/flashcard-review";
-import { ArenaManager } from "@/components/arena/arena-manager";
 import { useLanguage } from "@/lib/i18n/context";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 import { UserProfileButton } from "@/components/auth/user-profile-button";
@@ -87,6 +83,13 @@ import {
   normalizeTopicKey,
   type ConceptStats,
 } from "@/lib/game/concept-mastery";
+import {
+  computeCramPlan,
+  createMockFinalPack,
+  readExamGoal,
+  saveExamGoal,
+  type ExamGoal,
+} from "@/lib/game/cram-plan";
 import { mockMicroeconomicsDoc, mockMicroeconomics } from "@/data/mock-microeconomics";
 import { TutorialDialog, isTutorialCompleted } from "@/components/tutorial/tutorial-dialog";
 import { useUserTier } from "@/hooks/use-user-tier";
@@ -109,6 +112,7 @@ export function SoloEngine({
   pack?: StudyPack;
   initialDoc?: ParsedDocument;
 } = {}) {
+  const router = useRouter();
   const { language, t } = useLanguage();
   const { user, loading: authLoading } = useAuth();
   const { tier, limits, unlockedRemixRuns, consumeRemixRun } = useUserTier();
@@ -118,10 +122,10 @@ export function SoloEngine({
   const [libraryItems, setLibraryItems] = useState<SavedStudyItem[]>([]);
   const [pack, setPack] = useState<StudyPack | null>(() => initialPack ?? null);
   const [document, setDocument] = useState<ParsedDocument | null>(() => initialDoc ?? null);
-  const [activeTab, setActiveTab] = useState<"play" | "ingest" | "coach" | "arena" | "notes">("play");
   const [showDocViewer, setShowDocViewer] = useState(false);
   const [highlightedSourceId, setHighlightedSourceId] = useState<string | null>(null);
   const [highlightedExcerpt, setHighlightedExcerpt] = useState<string | null>(null);
+  const [coachDrawerOpen, setCoachDrawerOpen] = useState(false);
   const [coachFocus, setCoachFocus] = useState<CoachFocus | null>(null);
   const [coachDebriefRunId, setCoachDebriefRunId] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -135,8 +139,7 @@ export function SoloEngine({
     citation?: string;
     slideContext?: string;
   } | null>(null);
-  const [activePdfFile, setActivePdfFile] = useState<File | null>(null);
-  const [rescanningPages, setRescanningPages] = useState<number[]>([]);
+  const uploadSectionRef = useRef<HTMLDivElement>(null);
   const [sharedImportBanner, setSharedImportBanner] = useState<{
     id: string;
     title: string;
@@ -298,11 +301,20 @@ export function SoloEngine({
   const [panel, setPanel] = useState<Panel>(null);
   const [history, setHistory] = useState<SavedRun[]>([]);
   const [masteryStore, setMasteryStore] = useState<Record<string, ConceptStats>>({});
+  const [examGoal, setExamGoal] = useState<ExamGoal | null>(null);
   const basePackRef = useRef<StudyPack | null>(pack);
   const [progressTab, setProgressTab] = useState<"runs" | "mastery">("runs");
 
+  const isDerivedPack = Boolean(
+    pack && (pack.id.endsWith("-weak-spots") || pack.id.endsWith("-mock-final")),
+  );
+
   useEffect(() => {
-    if (pack && !pack.id.endsWith("-weak-spots")) {
+    if (
+      pack &&
+      !pack.id.endsWith("-weak-spots") &&
+      !pack.id.endsWith("-mock-final")
+    ) {
       basePackRef.current = pack;
     }
   }, [pack]);
@@ -316,9 +328,15 @@ export function SoloEngine({
     }
   }, [initialPack, initialDoc]);
 
-  const pendingSprintStart = useRef(false);
+  const pendingAutoStartRef = useRef<{
+    mode: "exact" | "variants";
+    untimed: boolean;
+    noLives: boolean;
+  } | null>(null);
   const untimedRef = useRef(state.untimed);
   untimedRef.current = state.untimed;
+  const noLivesRef = useRef(state.noLives);
+  noLivesRef.current = state.noLives;
   const skipNextPackLoadRef = useRef(false);
 
   useEffect(() => {
@@ -330,16 +348,18 @@ export function SoloEngine({
       dispatch({ type: "LOAD_PACK", questions: pack.questions });
       soundAttempt.current = 0;
       saved.current = false;
-      if (pendingSprintStart.current) {
-        pendingSprintStart.current = false;
+      if (pendingAutoStartRef.current) {
+        const autoConfig = pendingAutoStartRef.current;
+        pendingAutoStartRef.current = null;
         void audio.unlock();
         audio.play("start");
         runId.current = crypto.randomUUID();
         setCoachDebriefRunId(null);
         dispatch({
           type: "START",
-          mode: "exact",
-          untimed: untimedRef.current,
+          mode: autoConfig.mode,
+          untimed: autoConfig.untimed,
+          noLives: autoConfig.noLives,
           now: Date.now(),
         });
         window.scrollTo(0, 0);
@@ -409,6 +429,7 @@ export function SoloEngine({
   useEffect(() => {
     setHistory(readHistory());
     setMasteryStore(readMasteryStore());
+    setExamGoal(readExamGoal());
   }, []);
   useEffect(() => {
     if (state.attempts.length <= soundAttempt.current) return;
@@ -435,12 +456,37 @@ export function SoloEngine({
         bestStreak: state.bestStreak,
       }),
     );
+    const totalAttempts = state.attempts.length;
+    const correctAttempts = state.attempts.filter((a) => a.correct).length;
+    const accuracy = totalAttempts
+      ? Math.round((correctAttempts / totalAttempts) * 100)
+      : 0;
     if (pack) {
       const updated = recordRunMastery(pack, state.attempts);
       setMasteryStore(updated);
+      if (pack.id.endsWith("-mock-final")) {
+        const prevGoal = examGoal ?? {
+          courseName: basePackRef.current?.title || pack.title,
+          examDateIso: "",
+          targetPassScore: 75,
+        };
+        const targetScore = prevGoal.targetPassScore ?? 75;
+        const bestScore = Math.max(prevGoal.mockFinalBestScore ?? 0, accuracy);
+        const passedNow = accuracy >= targetScore;
+        const savedGoal = saveExamGoal({
+          ...prevGoal,
+          mockFinalBestScore: bestScore,
+          ...(passedNow
+            ? { mockFinalPassedAt: new Date().toISOString() }
+            : prevGoal.mockFinalPassedAt
+              ? { mockFinalPassedAt: prevGoal.mockFinalPassedAt }
+              : {}),
+        });
+        setExamGoal(savedGoal);
+      }
     }
     audio.play("finish");
-    if (state.lives > 0 && !reducedMotion) {
+    if ((state.noLives ? accuracy >= 70 : state.lives > 0) && !reducedMotion) {
       void import("canvas-confetti")
         .then(({ default: confetti }) =>
           confetti({
@@ -507,9 +553,33 @@ export function SoloEngine({
     audio.play("start");
     runId.current = crypto.randomUUID();
     setCoachDebriefRunId(null);
-    dispatch({ type: "START", mode, untimed: state.untimed, now: Date.now() });
+    dispatch({
+      type: "START",
+      mode,
+      untimed: state.untimed,
+      noLives: state.noLives,
+      now: Date.now(),
+    });
     window.scrollTo(0, 0);
   };
+
+  const scrollToUpload = useCallback(() => {
+    if (uploadSectionRef.current) {
+      uploadSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (showFlashcards) {
+      setShowFlashcards(false);
+    }
+    if (state.phase === "finished") {
+      reset();
+    }
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        uploadSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  }, [showFlashcards, state.phase, reset]);
 
   const handleExportCheatSheet = useCallback(() => {
     if (!limits.canExportCheatSheet) {
@@ -529,10 +599,154 @@ export function SoloEngine({
   const handleLaunchWeakSpotSprint = useCallback(() => {
     if (!basePackRef.current) return;
     const sprintPack = createWeakSpotSprintPack(basePackRef.current, 5, masteryStore);
-    pendingSprintStart.current = true;
+    pendingAutoStartRef.current = {
+      mode: "exact",
+      untimed: untimedRef.current,
+      noLives: noLivesRef.current,
+    };
+    setShowFlashcards(false);
     setPack(sprintPack);
     setPanel(null);
   }, [masteryStore]);
+
+  const handleSaveExamGoal = useCallback((nextGoal: ExamGoal) => {
+    const persisted = saveExamGoal(nextGoal);
+    setExamGoal(persisted);
+  }, []);
+
+  const planSourcePack = isDerivedPack ? (basePackRef.current ?? pack) : pack;
+  const cramPlan = useMemo(
+    () => computeCramPlan(planSourcePack, masteryStore, examGoal),
+    [planSourcePack, masteryStore, examGoal],
+  );
+
+  const handleStartNight1Diagnostic = useCallback(() => {
+    const source = basePackRef.current ?? pack;
+    if (!source || !source.questions.length) {
+      scrollToUpload();
+      return;
+    }
+    const capped = Math.min(limits.maxQuestionsPerRun, source.questions.length);
+    setShowFlashcards(false);
+    if (isDerivedPack) {
+      pendingAutoStartRef.current = {
+        mode: "exact",
+        untimed: untimedRef.current,
+        noLives: noLivesRef.current,
+      };
+      setPack(source);
+      return;
+    }
+    dispatch({ type: "LOAD_PACK", questions: source.questions.slice(0, capped) });
+    soundAttempt.current = 0;
+    saved.current = false;
+    void audio.unlock();
+    audio.play("start");
+    runId.current = crypto.randomUUID();
+    setCoachDebriefRunId(null);
+    dispatch({
+      type: "START",
+      mode: "exact",
+      untimed: untimedRef.current,
+      noLives: noLivesRef.current,
+      now: Date.now(),
+    });
+    window.scrollTo(0, 0);
+  }, [pack, isDerivedPack, limits.maxQuestionsPerRun, dispatch, audio, scrollToUpload]);
+
+  const handleStartNight2WeakSpots = useCallback(() => {
+    const source = basePackRef.current ?? pack;
+    if (!source || !source.questions.length) {
+      scrollToUpload();
+      return;
+    }
+    const targetCount = Math.min(10, limits.maxQuestionsPerRun, source.questions.length);
+    const sprintPack = createWeakSpotSprintPack(source, targetCount, masteryStore);
+    let nextMode: "exact" | "variants" = "exact";
+    if (limits.canUseConceptRemix) {
+      nextMode = "variants";
+    } else if (unlockedRemixRuns > 0) {
+      consumeRemixRun();
+      nextMode = "variants";
+    }
+    pendingAutoStartRef.current = {
+      mode: nextMode,
+      untimed: untimedRef.current,
+      noLives: noLivesRef.current,
+    };
+    setShowFlashcards(false);
+    setPack(sprintPack);
+    setPanel(null);
+  }, [pack, limits.maxQuestionsPerRun, limits.canUseConceptRemix, masteryStore, unlockedRemixRuns, consumeRemixRun, scrollToUpload]);
+
+  const handleStartNight3MockFinal = useCallback(() => {
+    const source = basePackRef.current ?? pack;
+    if (!source || !source.questions.length) {
+      scrollToUpload();
+      return;
+    }
+    const mockCount = Math.min(limits.maxQuestionsPerRun, source.questions.length);
+    const mockPack = createMockFinalPack(source, mockCount);
+    pendingAutoStartRef.current = {
+      mode: "exact",
+      untimed: untimedRef.current,
+      noLives: noLivesRef.current,
+    };
+    setShowFlashcards(false);
+    setPack(mockPack);
+    setPanel(null);
+  }, [pack, limits.maxQuestionsPerRun, scrollToUpload]);
+
+  const handleRunNextCramStep = useCallback(() => {
+    switch (cramPlan.nextAction) {
+      case "upload":
+        scrollToUpload();
+        break;
+      case "diagnostic_drill":
+        handleStartNight1Diagnostic();
+        break;
+      case "weak_spot_sprint":
+        handleStartNight2WeakSpots();
+        break;
+      case "mock_final":
+        handleStartNight3MockFinal();
+        break;
+      case "review_cheat_sheet":
+      default:
+        handleExportCheatSheet();
+        break;
+    }
+  }, [
+    cramPlan.nextAction,
+    scrollToUpload,
+    handleStartNight1Diagnostic,
+    handleStartNight2WeakSpots,
+    handleStartNight3MockFinal,
+    handleExportCheatSheet,
+  ]);
+
+  const cramNextActionLabel = (() => {
+    switch (cramPlan.nextAction) {
+      case "upload":
+        return t.cramFlow.ctaUpload;
+      case "diagnostic_drill":
+        return t.cramFlow.ctaNight1;
+      case "weak_spot_sprint":
+        return t.cramFlow.ctaNight2;
+      case "mock_final":
+        return t.cramFlow.ctaNight3;
+      case "review_cheat_sheet":
+      default:
+        return t.cramFlow.ctaReady;
+    }
+  })();
+
+  const isCurrentMockFinal = Boolean(pack?.id.endsWith("-mock-final"));
+  const lastRunAccuracy = state.attempts.length
+    ? Math.round((state.attempts.filter((a) => a.correct).length / state.attempts.length) * 100)
+    : 0;
+  const currentMockFinalPassed =
+    isCurrentMockFinal && lastRunAccuracy >= cramPlan.readiness.targetPassScore;
 
   const handleRestoreBasePack = useCallback(() => {
     if (basePackRef.current) {
@@ -541,13 +755,55 @@ export function SoloEngine({
     }
   }, [reset]);
 
-  useGameKeyboard({ enabled: !panel && activeTab === "play", phase: state.phase, answer, next });
+  useGameKeyboard({ enabled: !panel && !coachDrawerOpen, phase: state.phase, answer, next });
 
-  const handleAskCoach = useCallback((focus: CoachFocus, debriefRunId?: string | null) => {
-    setCoachFocus(focus);
-    setCoachDebriefRunId(debriefRunId ?? null);
-    setActiveTab("coach");
-  }, []);
+  const closeCoachDrawer = useCallback(() => {
+    setCoachDrawerOpen(false);
+    if (state.phase === "paused" && !panel) {
+      dispatch({ type: "RESUME", now: Date.now() });
+    }
+  }, [state.phase, panel, dispatch]);
+
+  useEffect(() => {
+    if (!coachDrawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !panel &&
+        !pricingOpen &&
+        !libraryOpen &&
+        !shareOpen &&
+        !tutorialOpen &&
+        !feedbackOpen
+      ) {
+        event.preventDefault();
+        closeCoachDrawer();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    coachDrawerOpen,
+    panel,
+    pricingOpen,
+    libraryOpen,
+    shareOpen,
+    tutorialOpen,
+    feedbackOpen,
+    closeCoachDrawer,
+  ]);
+
+  const handleAskCoach = useCallback(
+    (focus: CoachFocus, debriefRunId?: string | null) => {
+      if (state.phase === "answering") {
+        dispatch({ type: "PAUSE", now: Date.now() });
+      }
+      setCoachFocus(focus);
+      setCoachDebriefRunId(debriefRunId ?? null);
+      setCoachDrawerOpen(true);
+    },
+    [state.phase, dispatch],
+  );
 
   const handleCitationClick = useCallback(
     (citationOrId: string, excerpt?: string) => {
@@ -709,9 +965,9 @@ export function SoloEngine({
 
   const handleSelectPackFromLibrary = useCallback(
     (newPack: StudyPack, newDoc?: ParsedDocument) => {
+      setShowFlashcards(false);
       setPack(newPack);
       setDocument(newDoc || documentFromPack(newPack, newPack.title));
-      setActiveTab("play");
       setLibraryOpen(false);
       reset();
     },
@@ -744,53 +1000,48 @@ export function SoloEngine({
 
   const handlePlayPack = useCallback(
     (newPack: StudyPack) => {
+      setShowFlashcards(false);
+      if (pack === newPack) {
+        dispatch({ type: "LOAD_PACK", questions: newPack.questions });
+        soundAttempt.current = 0;
+        saved.current = false;
+        void audio.unlock();
+        audio.play("start");
+        runId.current = crypto.randomUUID();
+        setCoachDebriefRunId(null);
+        dispatch({
+          type: "START",
+          mode: "exact",
+          untimed: untimedRef.current,
+          noLives: noLivesRef.current,
+          now: Date.now(),
+        });
+        window.scrollTo(0, 0);
+        return;
+      }
+      pendingAutoStartRef.current = {
+        mode: "exact",
+        untimed: untimedRef.current,
+        noLives: noLivesRef.current,
+      };
       setPack(newPack);
-      setActiveTab("play");
-      reset();
     },
-    [reset],
+    [pack, dispatch, audio],
   );
 
-  const handleHostArena = useCallback((targetPack: StudyPack) => {
-    setPack(targetPack);
-    setActiveTab("arena");
-  }, []);
+  const handleHostArena = useCallback(
+    (targetPack: StudyPack) => {
+      setPack(targetPack);
+      setLibraryOpen(false);
+      router.push("/arena");
+    },
+    [router],
+  );
 
   const handleDocumentPreviewed = useCallback((newDoc: ParsedDocument) => {
     setDocument(newDoc);
     setShowDocViewer(true);
   }, []);
-
-  const handleRescanPages = useCallback(
-    async (pages: number[]) => {
-      if (!activePdfFile || pages.length === 0) return;
-      setRescanningPages((prev) => Array.from(new Set([...prev, ...pages])));
-      try {
-        const formData = new FormData();
-        formData.set("file", activePdfFile);
-        formData.set(
-          "options",
-          JSON.stringify({
-            operation: "preview",
-            rescanPages: pages,
-          }),
-        );
-        const res = await fetch("/api/ingest", {
-          method: "POST",
-          body: formData,
-        });
-        const data = await res.json();
-        if (data?.ok && data?.document) {
-          setDocument(data.document);
-        }
-      } catch (err) {
-        console.error("Failed to re-scan pages with vision:", err);
-      } finally {
-        setRescanningPages((prev) => prev.filter((p) => !pages.includes(p)));
-      }
-    },
-    [activePdfFile],
-  );
 
   const completedOriginals = Math.min(
     state.attempts.filter((_, index) => !state.queue[index]?.review).length,
@@ -809,7 +1060,7 @@ export function SoloEngine({
     const list: Array<{ id: string; topic: string; chapter?: string; questionCount: number }> = [];
     pack.questions.forEach((q) => {
       const meta = pack.metadata[q.id];
-      const topicName = meta?.topic || "Khái niệm chung";
+      const topicName = meta?.topic || t.run.practiceConceptFallback;
       const key = normalizeTopicKey(topicName);
       if (!seen.has(key)) {
         seen.add(key);
@@ -825,7 +1076,7 @@ export function SoloEngine({
       }
     });
     return list;
-  }, [pack]);
+  }, [pack, t.run.practiceConceptFallback]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -861,45 +1112,21 @@ export function SoloEngine({
           <div className="nav-label">{t.nav.workspace}</div>
           <nav aria-label="Main navigation">
             <button
-              className={`nav-item ${activeTab === "play" ? "active" : ""}`}
+              className="nav-item active"
               onClick={() => {
-                if (activeTab === "play") {
-                  if (inRun) openPanel("leave");
+                if (inRun) {
+                  openPanel("leave");
                 } else {
-                  setActiveTab("play");
+                  if (showFlashcards) setShowFlashcards(false);
+                  if (state.phase === "finished") reset();
                 }
               }}
             >
               <Zap size={19} />
-              <span>{t.nav.clutchRun}</span>
-              {activeTab === "play" && <span className="nav-dot" />}
+              <span>{t.nav.survivalHome}</span>
+              <span className="nav-dot" />
             </button>
-            <button
-              className={`nav-item ${activeTab === "ingest" ? "active" : ""}`}
-              onClick={() => setActiveTab("ingest")}
-            >
-              <FileText size={19} />
-              <span>{t.nav.uploadNotes}</span>
-              {activeTab === "ingest" && <span className="nav-dot" />}
-            </button>
-            <button
-              className={`nav-item ${activeTab === "notes" ? "active" : ""}`}
-              onClick={() => setActiveTab("notes")}
-            >
-              <FileSpreadsheet size={19} />
-              <span>{t.nav.clutchNotes || "Clutch Notes AI"}</span>
-              <span className="live-pill" style={{ background: "#e96b44", color: "#ffffff", fontWeight: 800, padding: "1px 6px", fontSize: "10px" }}>PRO</span>
-              {activeTab === "notes" && <span className="nav-dot" />}
-            </button>
-            <button
-              className={`nav-item ${activeTab === "coach" ? "active" : ""}`}
-              onClick={() => setActiveTab("coach")}
-            >
-              <GraduationCap size={19} />
-              <span>{t.nav.aiCoach}</span>
-              {activeTab === "coach" && <span className="nav-dot" />}
-            </button>
-            <button className="nav-item" onClick={() => setLibraryOpen(true)}>
+            <button className="nav-item" onClick={openLibrary}>
               <Layers3 size={19} />
               <span>{t.nav.library}</span>
             </button>
@@ -912,17 +1139,21 @@ export function SoloEngine({
               <span>{t.nav.howToPlay}</span>
             </button>
           </nav>
-          <div className="nav-label next-label">{t.nav.multiplayer}</div>
-          <button
-            className={`nav-item ${activeTab === "arena" ? "active" : ""}`}
-            onClick={() => setActiveTab("arena")}
-          >
-            <Users size={19} />
-            <span>{t.nav.studyArena}</span>
-            <span className="live-pill">{t.nav.live}</span>
-          </button>
           <div className="sidebar-bottom">
-            {/* Clean bottom spacer without quote/profile fluff */}
+            <Link
+              href="/arena"
+              className="nav-item text-xs opacity-80 hover:opacity-100"
+              onClick={(event) => {
+                if (inRun) {
+                  event.preventDefault();
+                  openPanel("leave");
+                }
+              }}
+            >
+              <Users size={16} />
+              <span>{t.nav.arenaFooterLink}</span>
+              <ArrowUpRight size={13} className="ml-auto opacity-70" />
+            </Link>
           </div>
         </aside>
 
@@ -931,17 +1162,7 @@ export function SoloEngine({
             <div className="breadcrumb">
               <span>{t.topbar.workspace}</span>
               <ChevronRight size={14} />
-              <strong>
-                {activeTab === "play"
-                  ? t.nav.clutchRun
-                  : activeTab === "ingest"
-                    ? t.headings.uploadTitle
-                    : activeTab === "notes"
-                      ? t.headings.notesTitle
-                      : activeTab === "coach"
-                        ? t.headings.coachTitle
-                        : t.headings.arenaTitle}
-              </strong>
+              <strong>{t.nav.survivalHome}</strong>
             </div>
 
             <div className="topbar-actions flex items-center gap-2">
@@ -1031,45 +1252,18 @@ export function SoloEngine({
               <div className="page-heading">
                 <div>
                   <h1>
-                    {activeTab === "arena"
-                      ? t.headings.arenaTitle
-                      : activeTab === "ingest"
-                        ? t.headings.uploadTitle
-                        : activeTab === "notes"
-                          ? (t.headings.notesTitle || "Slide-to-Summary Note Generator")
-                          : activeTab === "coach"
-                            ? t.headings.coachTitle
-                            : state.phase === "ready"
-                              ? t.headings.clutchRunReady
-                              : state.phase === "finished"
-                                ? t.headings.clutchRunFinished
-                                : t.headings.clutchRunInRun}
+                    {state.phase === "ready"
+                      ? t.run.survivalWorkspaceTitle
+                      : t.headings.clutchRunFinished}
                   </h1>
                   <p>
-                    {activeTab === "arena"
-                      ? t.headings.arenaDesc
-                      : activeTab === "ingest"
-                        ? t.headings.ingestDesc
-                        : activeTab === "notes"
-                          ? (t.headings.notesDesc || "Transform lecture slides into exam-ready bilingual notes.")
-                          : activeTab === "coach"
-                            ? t.headings.coachDesc
-                            : t.headings.playDesc}
+                    {state.phase === "ready"
+                      ? t.run.survivalWorkspaceDesc
+                      : t.headings.playDesc}
                   </p>
                 </div>
                 <div className="session-pill">
-                  {activeTab === "arena" && <span className="pulse-dot" />}
-                  <span>
-                    {activeTab === "arena"
-                      ? t.run.statusArena
-                      : activeTab === "ingest"
-                        ? t.run.statusIngest
-                        : activeTab === "notes"
-                          ? (t.run.statusNotes || "NOTES ENGINE PRO")
-                          : activeTab === "coach"
-                            ? t.run.statusCoach
-                            : t.run.statusSolo}
-                  </span>
+                  <span>{t.run.statusSolo}</span>
                 </div>
               </div>
             )}
@@ -1183,174 +1377,20 @@ export function SoloEngine({
                       excerpt: source.text.slice(0, 300),
                     });
                   }}
-                  onOpenUpload={() => setActiveTab("ingest")}
-                  onRescanPage={
-                    activePdfFile && document?.format === "pdf"
-                      ? (pageNum) => void handleRescanPages([pageNum])
-                      : undefined
-                  }
-                  onRescanRemaining={
-                    activePdfFile && document?.format === "pdf"
-                      ? (pages) => void handleRescanPages(pages)
-                      : undefined
-                  }
-                  rescanningPages={rescanningPages}
+                  onOpenUpload={() => {
+                    if (inRun) {
+                      openPanel("leave");
+                    } else {
+                      scrollToUpload();
+                    }
+                  }}
                 />
               )}
 
               <div className="workspace-main-pane">
-                {activeTab === "arena" ? (
-                  <ArenaManager
-                    presetPack={pack}
-                    onDebriefCoach={(focus, matchRunId) => handleAskCoach(focus, matchRunId)}
-                    onExitToSolo={() => setActiveTab("play")}
-                  />
-                ) : activeTab === "ingest" ? (
-                  <UploadPanel
-                    onPackGenerated={handlePackGenerated}
-                    onDocumentPreviewed={handleDocumentPreviewed}
-                    onPlayPack={handlePlayPack}
-                    onHostArena={handleHostArena}
-                    onSourceFileChanged={setActivePdfFile}
-                  />
-                ) : activeTab === "notes" ? (
-                  <ClutchNotesPanel
-                    onPlayPack={handlePlayPack}
-                    onPackGenerated={handlePackGenerated}
-                    onSwitchToTab={(tab) => setActiveTab(tab)}
-                  />
-                ) : activeTab === "coach" ? (
-                  <CoachPanel
-                    key={coachDebriefRunId || "coach-general"}
-                    document={document}
-                    activeFocus={coachFocus}
-                    debriefRunId={coachDebriefRunId}
-                    onClearFocus={() => setCoachFocus(null)}
-                    onSelectCitation={(sourceId) => handleCitationClick(sourceId)}
-                    onOpenUpload={() => setActiveTab("ingest")}
-                    onOpenPricing={(reason) => {
-                      setPricingReason(reason || null);
-                      setPricingOpen(true);
-                    }}
-                    onBackToQuiz={
-                      inRun || pack
-                        ? () => setActiveTab("play")
-                        : undefined
-                    }
-                    backToQuizLabel={
-                      inRun
-                        ? t.coach.backToQuiz
-                        : state.phase === "finished"
-                          ? t.coach.backToResults
-                          : t.coach.backToQuiz
-                    }
-                  />
-                ) : (
-                  <>
+                <>
                     {state.phase === "ready" ? (
-                      !pack ? (
-                        <div className="setup-grid">
-                          <section className="setup-card surface empty-study-card">
-                            {/* Quick-Start Launchpad Banner */}
-                            <div className="hero-quick-start mb-6 p-6 sm:p-7 rounded-2xl bg-[#fff8f4] border border-[#f5d2c2] flex flex-col md:flex-row items-center justify-between gap-5 shadow-xs">
-                              <div className="space-y-1 text-center md:text-left">
-                                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1a2118] tracking-tight">
-                                  {t.run.welcomeTitle}
-                                </h2>
-                                <p className="text-xs sm:text-sm text-[#5d6754] max-w-lg leading-relaxed">
-                                  {t.run.welcomeDesc}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-3 w-full md:w-auto">
-                                <Button
-                                  onClick={handleLoadSamplePack}
-                                  className="flex-1 md:flex-none px-6 py-3 bg-[#e85d2a] hover:bg-[#c2410c] text-[#18181b] hover:text-white font-bold text-sm rounded-xl shadow-sm hover:scale-[1.01] transition-all cursor-pointer flex items-center justify-center gap-2"
-                                >
-                                  <Play size={16} fill="currentColor" />
-                                  <span>{t.run.startRun}</span>
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  onClick={() => setActiveTab("ingest")}
-                                  className="flex-1 md:flex-none px-5 py-3 border-[#d8ded0] bg-white hover:bg-[#f6f8f2] text-[#343e2c] font-semibold text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
-                                >
-                                  <Upload size={16} />
-                                  <span>{t.nav.uploadNotes}</span>
-                                </Button>
-                              </div>
-                            </div>
-
-                            <div className="welcome-actions-grid">
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setTutorialOpen(true)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") setTutorialOpen(true);
-                                }}
-                                className="welcome-action-card"
-                              >
-                                <div className="welcome-card-icon amber">
-                                  <Compass size={18} />
-                                </div>
-                                <strong>{t.run.welcomeTutorialTitle}</strong>
-                                <span>{t.run.welcomeTutorialDesc}</span>
-                              </div>
-
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setActiveTab("notes")}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") setActiveTab("notes");
-                                }}
-                                className="welcome-action-card"
-                              >
-                                <div className="welcome-card-icon amber">
-                                  <FileSpreadsheet size={18} />
-                                </div>
-                                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                  <strong>{t.run.welcomeNotesTitle}</strong>
-                                  <span style={{ fontSize: "10px", fontWeight: 800, background: "#e96b44", color: "#fff", padding: "1px 5px", borderRadius: "4px" }}>PRO</span>
-                                </div>
-                                <span>{t.run.welcomeNotesDesc}</span>
-                              </div>
-
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setActiveTab("ingest")}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") setActiveTab("ingest");
-                                }}
-                                className="welcome-action-card"
-                              >
-                                <div className="welcome-card-icon emerald">
-                                  <Upload size={18} />
-                                </div>
-                                <strong>{t.run.welcomeUploadTitle}</strong>
-                                <span>{t.run.welcomeUploadDesc}</span>
-                              </div>
-
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={handleLoadSamplePack}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") handleLoadSamplePack();
-                                }}
-                                className="welcome-action-card"
-                              >
-                                <div className="welcome-card-icon blue">
-                                  <Play size={18} fill="currentColor" />
-                                </div>
-                                <strong>{t.run.welcomeSampleTitle}</strong>
-                                <span>{t.run.welcomeSampleDesc}</span>
-                              </div>
-                            </div>
-                          </section>
-                        </div>
-                      ) : showFlashcards ? (
+                      pack && showFlashcards ? (
                         <FlashcardReview
                           pack={pack}
                           mode={mode}
@@ -1361,497 +1401,556 @@ export function SoloEngine({
                           }}
                         />
                       ) : (
-                        <>
-                          <div className="setup-grid">
-                            <section className="setup-card surface space-y-6">
-                              {/* Integrated Deck Hero Header */}
-                              <div className="deck-hero-banner space-y-3">
-                                <div className="flex items-start justify-between gap-4">
-                                  <div className="flex items-center gap-3.5 min-w-0">
-                                    <div className="w-11 h-11 rounded-xl bg-orange-50 text-[#ea580c] border border-orange-200/80 flex items-center justify-center shrink-0 shadow-2xs">
-                                      <BookOpen size={20} />
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <h2 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight truncate">
-                                          {pack.title}
-                                        </h2>
-                                        {pack.id.endsWith("-weak-spots") && (
-                                          <span className="mastery-badge badge-weak">{t.run.comebackSprint}</span>
-                                        )}
-                                      </div>
-                                      <p className="text-xs sm:text-[13px] text-stone-500 mt-0.5 truncate">
-                                        {pack.id === "mock-microeconomics"
-                                          ? t.run.soloPracticeSubtitle
-                                          : `${pack.questions.length} ${t.library.questionsCount}${pack.subtitle ? ` • ${pack.subtitle}` : ""}`}
-                                      </p>
-                                      {pack.id.endsWith("-weak-spots") && (
-                                        <div className="sprint-indicator-banner mt-1">
-                                          <button
-                                            type="button"
-                                            onClick={handleRestoreBasePack}
-                                            className="restore-pack-link"
-                                          >
-                                            {t.run.backToFullDeck}
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  </div>
+                        <div className="space-y-6">
+                          <ExamCramFlow
+                            plan={cramPlan}
+                            goal={examGoal}
+                            hasPack={Boolean(pack)}
+                            tier={tier}
+                            onUpgradeClick={(reason) => {
+                              setPricingReason(reason ?? null);
+                              setPricingOpen(true);
+                            }}
+                            onSaveGoal={handleSaveExamGoal}
+                            onUploadSlides={scrollToUpload}
+                            onStartNight1Diagnostic={handleStartNight1Diagnostic}
+                            onStartNight2WeakSpots={handleStartNight2WeakSpots}
+                            onStartNight3MockFinal={handleStartNight3MockFinal}
+                            onOpenNotes={scrollToUpload}
+                            onExportCheatSheet={handleExportCheatSheet}
+                          />
 
-                                  <div className="deck-hero-actions flex items-center gap-2 shrink-0">
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={openLibrary}
-                                      title={t.run.switchDeckTooltip}
-                                      className="change-deck-btn text-xs h-8 px-2.5 rounded-lg border-stone-200 hover:bg-stone-50"
-                                      data-testid="clutch-run-change-deck-btn"
-                                    >
-                                      <FolderSync size={13} className="text-amber-700" />
-                                      <span>{t.run.changeDeck}</span>
-                                    </Button>
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => setShareOpen(true)}
-                                      title={t.run.shareExportTooltip}
-                                      className="text-xs h-8 px-2.5 rounded-lg border-stone-200 hover:bg-stone-50"
-                                    >
-                                      <Share2 size={13} />
-                                      <span>{t.library.shareBtn}</span>
-                                    </Button>
-                                  </div>
+                          <div
+                            ref={uploadSectionRef}
+                            id="survival-upload-section"
+                            className="surface rounded-2xl border border-[#e2e5dc] p-5 sm:p-6 shadow-xs"
+                          >
+                            <SurvivalNightUpload
+                              onPackGenerated={handlePackGenerated}
+                              onPlayPack={handlePlayPack}
+                              onDocumentPreviewed={handleDocumentPreviewed}
+                            />
+                          </div>
+
+                          {!pack ? (
+                            <section className="setup-card surface empty-study-card">
+                              <div className="hero-quick-start p-6 sm:p-7 rounded-2xl bg-[#fff8f4] border border-[#f5d2c2] flex flex-col md:flex-row items-center justify-between gap-5 shadow-xs">
+                                <div className="space-y-1 text-center md:text-left">
+                                  <h2 className="text-xl sm:text-2xl font-extrabold text-[#1a2118] tracking-tight">
+                                    {t.run.welcomeTitle}
+                                  </h2>
+                                  <p className="text-xs sm:text-sm text-[#5d6754] max-w-lg leading-relaxed">
+                                    {t.run.welcomeDesc}
+                                  </p>
                                 </div>
-
-                                {availablePacks.length > 1 && (
-                                  <div className="flex items-center gap-2 pt-2 border-t border-stone-100" role="region" aria-label="Quick deck switcher">
-                                    <span className="text-stone-400 font-medium shrink-0 flex items-center gap-1 text-[11px]">
-                                      <Layers3 size={12} className="text-stone-400" />
-                                      <span>{t.run.quickSwitch}</span>
-                                    </span>
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      {availablePacks.map((item) => {
-                                        const isSelected = item.id === pack.id;
-                                        return (
-                                          <button
-                                            key={item.id}
-                                            type="button"
-                                            onClick={() =>
-                                              handleSelectPackFromLibrary(
-                                                item.pack,
-                                                item.document,
-                                              )
-                                            }
-                                            className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                                              isSelected
-                                                ? "bg-orange-50 text-[#c9512c] border border-orange-200/80 font-semibold"
-                                                : "bg-stone-50 text-stone-600 border border-stone-200/70 hover:bg-stone-100"
-                                            }`}
-                                            title={`Switch active deck to ${item.title}`}
-                                            aria-pressed={isSelected}
-                                          >
-                                            {isSelected && (
-                                              <Check
-                                                size={11}
-                                                className="inline mr-1 text-emerald-600"
-                                              />
-                                            )}
-                                            <span className="truncate max-w-[130px] inline-block align-bottom">
-                                              {item.title}
-                                            </span>
-                                            <span className="text-[10px] opacity-70 ml-1">
-                                              ({item.questionCount})
-                                            </span>
-                                          </button>
-                                        );
-                                      })}
-                                      <button
-                                        type="button"
-                                        onClick={openLibrary}
-                                        className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium text-stone-500 hover:text-stone-800 hover:bg-stone-100 border border-transparent transition-all cursor-pointer"
-                                        title="Open Study Library"
-                                      >
-                                        <span>+ Thêm</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Question Count Segmented Track */}
-                              <div className="control-section">
-                                <div className="flex items-center justify-between mb-2">
-                                  <label className="text-xs font-semibold text-stone-700">
-                                    {t.run.sessionLength}
-                                  </label>
-                                  {tier === "contender" && (
-                                    <span
-                                      suppressHydrationWarning
-                                      className="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
-                                    >
-                                      {t.run.contenderMax10Q}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="segmented-control w-full max-w-md grid grid-cols-3 gap-1.5 p-1 bg-stone-100/80 border border-stone-200/80 rounded-xl" role="group" aria-label="Question count selection">
-                                  {[10, 20, 30].map((count) => {
-                                    const isLocked = count > limits.maxQuestionsPerRun;
-                                    const isSelected = questionCount === count;
-                                    const timeEstimate = count === 10 ? "~2 phút" : count === 20 ? "~5 phút" : "Cấp tốc";
-                                    return (
-                                      <button
-                                        key={count}
-                                        type="button"
-                                        onClick={() => {
-                                          if (isLocked) {
-                                            setPricingReason(
-                                              language === "vi"
-                                                ? `Chế độ ${count} câu hỏi yêu cầu Vé Ôn Thi Cấp Tốc (Cram Pass) hoặc Clutch Pro.`
-                                                : `Full ${count}-question runs require a 7-Day Cram Pass or Clutch Pro.`,
-                                            );
-                                            setPricingOpen(true);
-                                            return;
-                                          }
-                                          setQuestionCount(count);
-                                        }}
-                                        className={`flex flex-col items-center justify-center py-2 px-3 rounded-lg border transition-all text-center ${
-                                          isSelected
-                                            ? "bg-white border-[#ea580c] text-stone-900 shadow-2xs"
-                                            : "bg-transparent border-transparent text-stone-600 hover:bg-white/60 hover:text-stone-900"
-                                        } ${isLocked ? "opacity-60 cursor-pointer" : ""}`}
-                                      >
-                                        <div className="flex items-center justify-center gap-1 text-[13px] font-bold">
-                                          <span className={isSelected ? "text-[#ea580c]" : ""}>{count} {t.run.questionsUnit}</span>
-                                          {isLocked && (
-                                            <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-stone-900 text-white">PRO</span>
-                                          )}
-                                        </div>
-                                        <span className="text-[10.5px] text-stone-500 font-medium mt-0.5">{timeEstimate}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              {/* Practice Mode Selection */}
-                              <div className="control-section">
-                                <div className="mb-2">
-                                  <label className="text-xs font-semibold text-stone-700">
-                                    {t.run.howPractice}
-                                  </label>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label="Practice mode">
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    aria-pressed={mode === "exact"}
-                                    className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer ${
-                                      mode === "exact"
-                                        ? "border-[#ea580c] bg-orange-50/20 ring-1 ring-[#ea580c]"
-                                        : "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50/50"
-                                    }`}
-                                    onClick={() => setMode("exact")}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter" || e.key === " ") setMode("exact");
-                                    }}
-                                  >
-                                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
-                                      mode === "exact"
-                                        ? "bg-orange-50 text-[#ea580c] border-orange-200"
-                                        : "bg-stone-100 text-stone-600 border-stone-200"
-                                    }`}>
-                                      <ListChecks size={18} />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="flex items-center gap-1.5">
-                                        <strong className="text-[13.5px] font-bold text-stone-900">{t.run.classicRecall}</strong>
-                                      </div>
-                                      <p className="text-xs text-stone-500 mt-0.5 truncate">{t.run.classicRecallDesc}</p>
-                                    </div>
-                                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      mode === "exact" ? "border-[#ea580c]" : "border-stone-300"
-                                    }`}>
-                                      {mode === "exact" && <div className="w-2 h-2 rounded-full bg-[#ea580c]" />}
-                                    </div>
-                                  </div>
-
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    aria-pressed={mode === "variants"}
-                                    className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer ${
-                                      mode === "variants"
-                                        ? "border-[#ea580c] bg-orange-50/20 ring-1 ring-[#ea580c]"
-                                        : "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50/50"
-                                    }`}
-                                    onClick={() => {
-                                      if (!limits.canUseConceptRemix && unlockedRemixRuns === 0) {
-                                        setPricingReason(
-                                          language === "vi"
-                                            ? "Chế độ Biến thể Concept Remix yêu cầu Vé Ôn Thi Cấp Tốc (Cram Pass) hoặc mở khóa bằng cách mời bạn bè!"
-                                            : "Concept Remix mode requires a 7-Day Cram Pass or Clutch Pro, or unlock free runs with Referrals!",
-                                        );
-                                        setPricingOpen(true);
-                                        return;
-                                      }
-                                      setMode("variants");
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter" || e.key === " ") {
-                                        if (!limits.canUseConceptRemix && unlockedRemixRuns === 0) {
-                                          setPricingOpen(true);
-                                          return;
-                                        }
-                                        setMode("variants");
-                                      }
-                                    }}
-                                  >
-                                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
-                                      mode === "variants"
-                                        ? "bg-orange-50 text-[#ea580c] border-orange-200"
-                                        : "bg-stone-100 text-stone-600 border-stone-200"
-                                    }`}>
-                                      <Layers3 size={18} />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <strong className="text-[13.5px] font-bold text-stone-900">{t.run.conceptRemix}</strong>
-                                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-900 text-white">
-                                          {!limits.canUseConceptRemix && unlockedRemixRuns > 0 ? `${unlockedRemixRuns} Pass` : "AI REMIX"}
-                                        </span>
-                                      </div>
-                                      <p className="text-xs text-stone-500 mt-0.5 truncate">{t.run.conceptRemixDesc}</p>
-                                    </div>
-                                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      mode === "variants" ? "border-[#ea580c]" : "border-stone-300"
-                                    }`}>
-                                      {mode === "variants" && <div className="w-2 h-2 rounded-full bg-[#ea580c]" />}
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Untimed Cram / Instant Answer Toggle */}
-                              <div className="control-section">
-                                <div className="flex items-center justify-between mb-2">
-                                  <label className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                                    {language === "vi" ? "Tốc độ" : "Pacing"}
-                                  </label>
-                                  <span className="text-[11px] font-medium text-stone-500">
-                                    {state.untimed
-                                      ? language === "vi"
-                                        ? "Không giới hạn"
-                                        : "Untimed"
-                                      : language === "vi"
-                                        ? "15s / câu"
-                                        : "15s / question"}
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  data-testid="setup-untimed-toggle"
-                                  aria-pressed={Boolean(state.untimed)}
-                                  onClick={() => toggleUntimed()}
-                                  className={`w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                                    state.untimed
-                                      ? "border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 ring-1 ring-amber-500"
-                                      : "border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 hover:border-stone-300 hover:bg-stone-50/50"
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div
-                                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
-                                        state.untimed
-                                          ? "bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700"
-                                          : "bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-700"
-                                      }`}
-                                    >
-                                      <Clock3 size={18} />
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <strong className="text-[13.5px] font-bold text-stone-900 dark:text-stone-100">
-                                          {language === "vi"
-                                            ? "Ôn không giới hạn thời gian"
-                                            : "Untimed mode"}
-                                        </strong>
-                                        {state.untimed && (
-                                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-600 text-white">
-                                            {language === "vi" ? "BẬT" : "ON"}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                                        {language === "vi"
-                                          ? "Bỏ đếm ngược 15s, xem đáp án ngay."
-                                          : "No 15s timer, instant explanations."}
-                                      </p>
-                                    </div>
-                                  </div>
-                                  <div
-                                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                                      state.untimed
-                                        ? "bg-amber-600 border-amber-600 text-white"
-                                        : "border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950"
-                                    }`}
-                                  >
-                                    {state.untimed && <Check size={14} strokeWidth={3} />}
-                                  </div>
-                                </button>
-                              </div>
-
-                              {/* Launch Command Area */}
-                              <div className="launch-section pt-5 border-t border-stone-100">
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-3 w-full md:w-auto">
                                   <Button
-                                    className="launch-primary-btn flex-1 h-11 text-sm font-bold rounded-lg"
-                                    onClick={start}
-                                    disabled={!pack.questions.length}
+                                    onClick={handleLoadSamplePack}
+                                    className="flex-1 md:flex-none px-6 py-3 bg-[#e85d2a] hover:bg-[#c2410c] text-[#18181b] hover:text-white font-bold text-sm rounded-xl shadow-sm hover:scale-[1.01] transition-all cursor-pointer flex items-center justify-center gap-2"
                                   >
-                                    <Zap size={16} fill="currentColor" />
+                                    <Play size={16} fill="currentColor" />
                                     <span>{t.run.startRun}</span>
-                                    <span className="launch-shortcut-kbd text-[10.5px] py-0.5 px-1.5 rounded ml-2">↵ Enter</span>
-                                    <ArrowRight size={15} className="ml-auto" />
                                   </Button>
                                   <Button
                                     variant="outline"
-                                    className="launch-flashcard-btn h-11 text-xs font-semibold px-4 rounded-lg border-stone-200 hover:bg-stone-50"
-                                    onClick={() => setShowFlashcards(true)}
-                                    disabled={!pack.questions.length}
-                                    title={t.run.reviewFlashcardsTooltip}
+                                    onClick={scrollToUpload}
+                                    className="flex-1 md:flex-none px-5 py-3 border-[#d8ded0] bg-white hover:bg-[#f6f8f2] text-[#343e2c] font-semibold text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
                                   >
-                                    <Layers3 size={15} />
-                                    <span>{t.run.flashcards}</span>
+                                    <Upload size={16} />
+                                    <span>{t.nav.uploadNotes}</span>
                                   </Button>
                                 </div>
                               </div>
                             </section>
-
-                            <aside className="setup-aside">
-                              {getWeakSpotsForPack(pack, masteryStore).length > 0 && (
-                                <div className="weak-spot-card">
-                                  <div className="weak-spot-header">
-                                    <span className="weak-spot-title">
-                                      <Zap size={13} fill="currentColor" />
-                                      {t.run.comebackSprintReady}
-                                    </span>
-                                    <span className="mastery-badge badge-weak">
-                                      {getWeakSpotsForPack(pack, masteryStore).length} {getWeakSpotsForPack(pack, masteryStore).length > 1 ? t.run.weakSpotPlural : t.run.weakSpotSingle}
-                                    </span>
-                                  </div>
-                                  <p className="weak-spot-desc">
-                                    {t.run.weakSpotTargetPrefix} {getWeakSpotsForPack(pack, masteryStore).slice(0, 2).map((w) => w.topic).join(", ")}
-                                    {getWeakSpotsForPack(pack, masteryStore).length > 2 ? ` +${getWeakSpotsForPack(pack, masteryStore).length - 2} ${t.run.weakSpotMore}` : ""} {t.run.weakSpotTargetSuffix}
-                                  </p>
-                                  <Button
-                                    size="sm"
-                                    variant="dark"
-                                    className="weak-spot-action"
-                                    onClick={handleLaunchWeakSpotSprint}
-                                    type="button"
-                                  >
-                                    <Zap size={13} fill="currentColor" />
-                                    {t.run.launchComeback}
-                                  </Button>
-                                </div>
-                              )}
-
-                              {/* Knowledge Map & Arena Rules Card */}
-                              <section className="how-card deck-intel-card rounded-2xl bg-white border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
-                                <div>
-                                  <div className="deck-intel-header">
-                                    <div className="flex items-center justify-between mb-1.5">
-                                      <span className="text-xs font-semibold text-stone-600">
-                                        Khái niệm trong bộ đề
-                                      </span>
-                                      <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200/60">
-                                        {uniqueConcepts.length} khái niệm
-                                      </span>
-                                    </div>
-                                    <div className="deck-intel-progress-track w-full h-1.5 rounded-full bg-stone-100 mt-2 overflow-hidden">
-                                      <div
-                                        className="deck-intel-progress-fill h-full bg-[#ea580c] rounded-full transition-all duration-300"
-                                        style={{
-                                          width: `${Math.max(8, Math.min(100, Math.round((uniqueConcepts.filter(c => getMasteryLevel(masteryStore[normalizeTopicKey(c.topic)]).level === 'mastered').length / Math.max(1, uniqueConcepts.length)) * 100)))}%`
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <div className="topic-list mt-3.5 divide-y divide-stone-100 rounded-xl border border-stone-200/70 overflow-hidden bg-white">
-                                    {uniqueConcepts.slice(0, 6).map((concept, i) => {
-                                      const topicKey = normalizeTopicKey(concept.topic);
-                                      const stats = masteryStore[topicKey];
-                                      const mastery = getMasteryLevel(stats);
-                                      const masteryLabel =
-                                        mastery.level === "untested"
-                                          ? `${concept.questionCount} câu`
-                                          : mastery.level === "mastered"
-                                            ? `${mastery.score}% Thuộc`
-                                            : mastery.level === "weak"
-                                              ? `${mastery.score}% Ôn lại`
-                                              : `${mastery.score}% Đang học`;
-                                      const badgeColor =
-                                        mastery.level === "untested"
-                                          ? "bg-stone-100 text-stone-600 border-stone-200/60"
-                                          : mastery.level === "mastered"
-                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                            : mastery.level === "weak"
-                                              ? "bg-rose-50 text-rose-700 border-rose-200"
-                                              : "bg-amber-50 text-amber-700 border-amber-200";
-
-                                      return (
-                                        <div className="topic-item flex items-center justify-between gap-2.5 px-3 py-2.5 text-xs hover:bg-stone-50/70 transition-colors" key={concept.topic}>
-                                          <div className="flex items-center gap-2.5 min-w-0">
-                                            <span className="topic-index text-[11px] font-mono font-medium text-stone-400 w-4 shrink-0">
-                                              {String(i + 1).padStart(2, "0")}
-                                            </span>
-                                            <span className="topic-item-title font-medium text-stone-800 truncate" title={concept.topic}>
-                                              {concept.topic}
-                                            </span>
-                                          </div>
-                                          <span className={`text-[10.5px] font-medium px-2 py-0.5 rounded-md border ${badgeColor} shrink-0`}>
-                                            {masteryLabel}
+                          ) : (
+                            <div className="setup-grid">
+                              <section className="setup-card surface space-y-6">
+                                {/* Integrated Deck Hero Header */}
+                                <div className="deck-hero-banner space-y-3">
+                                  <div className="flex items-start justify-between gap-4">
+                                    <div className="flex items-center gap-3.5 min-w-0">
+                                      <div className="w-11 h-11 rounded-xl bg-orange-50 text-[#ea580c] border border-orange-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                                        <BookOpen size={20} />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <h2 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight truncate">
+                                            {pack.title}
+                                          </h2>
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                            {t.run.quickCheckTarget}
                                           </span>
+                                          {pack.id.endsWith("-weak-spots") && (
+                                            <span className="mastery-badge badge-weak">{t.run.comebackSprint}</span>
+                                          )}
                                         </div>
+                                        <p className="text-xs sm:text-[13px] text-stone-500 mt-0.5 truncate">
+                                          {pack.id === "mock-microeconomics"
+                                            ? t.run.soloPracticeSubtitle
+                                            : `${pack.questions.length} ${t.library.questionsCount}${pack.subtitle ? ` • ${pack.subtitle}` : ""}`}
+                                        </p>
+                                        {pack.id.endsWith("-weak-spots") && (
+                                          <div className="sprint-indicator-banner mt-1">
+                                            <button
+                                              type="button"
+                                              onClick={handleRestoreBasePack}
+                                              className="restore-pack-link"
+                                            >
+                                              {t.run.backToFullDeck}
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="deck-hero-actions flex items-center gap-2 shrink-0">
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={openLibrary}
+                                        title={t.run.switchDeckTooltip}
+                                        className="change-deck-btn text-xs h-8 px-2.5 rounded-lg border-stone-200 hover:bg-stone-50"
+                                        data-testid="clutch-run-change-deck-btn"
+                                      >
+                                        <FolderSync size={13} className="text-amber-700" />
+                                        <span>{t.run.changeDeck}</span>
+                                      </Button>
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setShareOpen(true)}
+                                        title={t.run.shareExportTooltip}
+                                        className="text-xs h-8 px-2.5 rounded-lg border-stone-200 hover:bg-stone-50"
+                                      >
+                                        <Share2 size={13} />
+                                        <span>{t.library.shareBtn}</span>
+                                      </Button>
+                                    </div>
+                                  </div>
+
+                                  {availablePacks.length > 1 && (
+                                    <div className="flex items-center gap-2 pt-2 border-t border-stone-100" role="region" aria-label="Quick deck switcher">
+                                      <span className="text-stone-400 font-medium shrink-0 flex items-center gap-1 text-[11px]">
+                                        <Layers3 size={12} className="text-stone-400" />
+                                        <span>{t.run.quickSwitch}</span>
+                                      </span>
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        {availablePacks.map((item) => {
+                                          const isSelected = item.id === pack.id;
+                                          return (
+                                            <button
+                                              key={item.id}
+                                              type="button"
+                                              onClick={() =>
+                                                handleSelectPackFromLibrary(
+                                                  item.pack,
+                                                  item.document,
+                                                )
+                                              }
+                                              className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                                                isSelected
+                                                  ? "bg-orange-50 text-[#c9512c] border border-orange-200/80 font-semibold"
+                                                  : "bg-stone-50 text-stone-600 border border-stone-200/70 hover:bg-stone-100"
+                                              }`}
+                                              title={item.title}
+                                              aria-pressed={isSelected}
+                                            >
+                                              {isSelected && (
+                                                <Check
+                                                  size={11}
+                                                  className="inline mr-1 text-emerald-600"
+                                                />
+                                              )}
+                                              <span className="truncate max-w-[130px] inline-block align-bottom">
+                                                {item.title}
+                                              </span>
+                                              <span className="text-[10px] opacity-70 ml-1">
+                                                ({item.questionCount})
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                        <button
+                                          type="button"
+                                          onClick={openLibrary}
+                                          className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium text-stone-500 hover:text-stone-800 hover:bg-stone-100 border border-transparent transition-all cursor-pointer"
+                                          title={t.library.title}
+                                        >
+                                          <span>{t.run.moreInLibrary}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Question Count Segmented Track */}
+                                <div className="control-section">
+                                  <div className="flex items-center justify-between mb-2">
+                                    <label className="text-xs font-semibold text-stone-700">
+                                      {t.run.sessionLength}
+                                    </label>
+                                    {tier === "contender" && (
+                                      <span
+                                        suppressHydrationWarning
+                                        className="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
+                                      >
+                                        {t.run.contenderMax10Q}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="segmented-control w-full max-w-md grid grid-cols-3 gap-1.5 p-1 bg-stone-100/80 border border-stone-200/80 rounded-xl" role="group" aria-label={t.run.sessionLength}>
+                                    {[10, 20, 30].map((count) => {
+                                      const isLocked = count > limits.maxQuestionsPerRun;
+                                      const isSelected = questionCount === count;
+                                      return (
+                                        <button
+                                          key={count}
+                                          type="button"
+                                          onClick={() => {
+                                            if (isLocked) {
+                                              setPricingReason(
+                                                language === "vi"
+                                                  ? `Chế độ ${count} câu hỏi yêu cầu Vé Ôn Thi Cấp Tốc (Cram Pass) hoặc Clutch Pro.`
+                                                  : `Full ${count}-question runs require a 7-Day Cram Pass or Clutch Pro.`,
+                                              );
+                                              setPricingOpen(true);
+                                              return;
+                                            }
+                                            setQuestionCount(count);
+                                          }}
+                                          className={`flex flex-col items-center justify-center py-2.5 px-3 rounded-lg border transition-all text-center ${
+                                            isSelected
+                                              ? "bg-white border-[#ea580c] text-stone-900 shadow-2xs"
+                                              : "bg-transparent border-transparent text-stone-600 hover:bg-white/60 hover:text-stone-900"
+                                          } ${isLocked ? "opacity-60 cursor-pointer" : ""}`}
+                                        >
+                                          <div className="flex items-center justify-center gap-1 text-[13px] font-bold">
+                                            <span className={isSelected ? "text-[#ea580c]" : ""}>{count} {t.run.questionsUnit}</span>
+                                            {isLocked && (
+                                              <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-stone-900 text-white">PRO</span>
+                                            )}
+                                          </div>
+                                        </button>
                                       );
                                     })}
                                   </div>
                                 </div>
 
-                                <div className="arena-rules-card mt-5 pt-4 border-t border-stone-200/70">
-                                  <div className="text-xs font-semibold text-stone-600 mb-2">
-                                    Luật đấu trường
+                                {/* Practice Mode Selection */}
+                                <div className="control-section">
+                                  <div className="mb-2">
+                                    <label className="text-xs font-semibold text-stone-700">
+                                      {t.run.howPractice}
+                                    </label>
                                   </div>
-                                  <div className="arena-rules-grid grid grid-cols-3 gap-2">
-                                    <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
-                                      <Heart size={14} className="text-rose-500" />
-                                      <strong className="text-xs font-semibold text-stone-800">{t.run.livesCount}</strong>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label={t.run.howPractice}>
+                                    <div
+                                      role="button"
+                                      tabIndex={0}
+                                      aria-pressed={mode === "exact"}
+                                      className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer ${
+                                        mode === "exact"
+                                          ? "border-[#ea580c] bg-orange-50/20 ring-1 ring-[#ea580c]"
+                                          : "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50/50"
+                                      }`}
+                                      onClick={() => setMode("exact")}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === " ") setMode("exact");
+                                      }}
+                                    >
+                                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                                        mode === "exact"
+                                          ? "bg-orange-50 text-[#ea580c] border-orange-200"
+                                          : "bg-stone-100 text-stone-600 border-stone-200"
+                                      }`}>
+                                        <ListChecks size={18} />
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <strong className="text-[13.5px] font-bold text-stone-900">{t.run.classicRecall}</strong>
+                                        </div>
+                                        <p className="text-xs text-stone-500 mt-0.5 truncate">{t.run.classicRecallDesc}</p>
+                                      </div>
+                                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                        mode === "exact" ? "border-[#ea580c]" : "border-stone-300"
+                                      }`}>
+                                        {mode === "exact" && <div className="w-2 h-2 rounded-full bg-[#ea580c]" />}
+                                      </div>
                                     </div>
-                                    <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
-                                      <Clock3 size={14} className="text-amber-500" />
-                                      <strong className="text-xs font-semibold text-stone-800">{t.run.timerCount}</strong>
+
+                                    <div
+                                      role="button"
+                                      tabIndex={0}
+                                      aria-pressed={mode === "variants"}
+                                      className={`flex items-center gap-3 p-3.5 rounded-xl border transition-all cursor-pointer ${
+                                        mode === "variants"
+                                          ? "border-[#ea580c] bg-orange-50/20 ring-1 ring-[#ea580c]"
+                                          : "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50/50"
+                                      }`}
+                                      onClick={() => {
+                                        if (!limits.canUseConceptRemix && unlockedRemixRuns === 0) {
+                                          setPricingReason(
+                                            language === "vi"
+                                              ? "Chế độ Biến thể Concept Remix yêu cầu Vé Ôn Thi Cấp Tốc (Cram Pass) hoặc mở khóa bằng cách mời bạn bè!"
+                                              : "Concept Remix mode requires a 7-Day Cram Pass or Clutch Pro, or unlock free runs with Referrals!",
+                                          );
+                                          setPricingOpen(true);
+                                          return;
+                                        }
+                                        setMode("variants");
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === " ") {
+                                          if (!limits.canUseConceptRemix && unlockedRemixRuns === 0) {
+                                            setPricingOpen(true);
+                                            return;
+                                          }
+                                          setMode("variants");
+                                        }
+                                      }}
+                                    >
+                                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                                        mode === "variants"
+                                          ? "bg-orange-50 text-[#ea580c] border-orange-200"
+                                          : "bg-stone-100 text-stone-600 border-stone-200"
+                                      }`}>
+                                        <Layers3 size={18} />
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <strong className="text-[13.5px] font-bold text-stone-900">{t.run.conceptRemix}</strong>
+                                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-900 text-white">
+                                            {!limits.canUseConceptRemix && unlockedRemixRuns > 0 ? `${unlockedRemixRuns} Pass` : "AI REMIX"}
+                                          </span>
+                                        </div>
+                                        <p className="text-xs text-stone-500 mt-0.5 truncate">{t.run.conceptRemixDesc}</p>
+                                      </div>
+                                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                        mode === "variants" ? "border-[#ea580c]" : "border-stone-300"
+                                      }`}>
+                                        {mode === "variants" && <div className="w-2 h-2 rounded-full bg-[#ea580c]" />}
+                                      </div>
                                     </div>
-                                    <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
-                                      <Flame size={14} className="text-orange-500" />
-                                      <strong className="text-xs font-semibold text-stone-800">{t.run.streakBonus}</strong>
-                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Untimed Default / Optional Timed 15s Challenge Toggle */}
+                                <div className="control-section">
+                                  <div className="flex items-center justify-between gap-2 mb-2">
+                                    <label className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                                      {state.untimed ? t.run.untimedNoLivesDefault : t.run.timedModeToggle}
+                                    </label>
+                                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                      {t.run.quickCheckTarget}
+                                    </span>
                                   </div>
                                   <button
-                                    className="learn-link mt-3 flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-orange-600 transition-colors"
-                                    onClick={() => openPanel("help")}
+                                    type="button"
+                                    data-testid="setup-untimed-toggle"
+                                    aria-pressed={Boolean(state.untimed)}
+                                    onClick={() => toggleUntimed()}
+                                    className={`w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                      state.untimed
+                                        ? "border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 ring-1 ring-amber-500"
+                                        : "border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 hover:border-stone-300 hover:bg-stone-50/50"
+                                    }`}
                                   >
-                                    <span>{t.run.howToPlay}</span>
-                                    <ArrowUpRight size={13} />
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div
+                                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                                          state.untimed
+                                            ? "bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700"
+                                            : "bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-700"
+                                        }`}
+                                      >
+                                        <Clock3 size={18} />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <strong className="text-[13.5px] font-bold text-stone-900 dark:text-stone-100">
+                                            {state.untimed ? t.run.untimedNoLivesDefault : t.run.timedModeToggle}
+                                          </strong>
+                                          <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border border-stone-200/80 dark:border-stone-700">
+                                            {state.untimed ? t.run.switchToTimed : t.run.switchToUntimed}
+                                          </span>
+                                        </div>
+                                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                                          {t.run.timedModeDesc}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div
+                                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                        state.untimed
+                                          ? "bg-amber-600 border-amber-600 text-white"
+                                          : "border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950"
+                                      }`}
+                                    >
+                                      {state.untimed && <Check size={14} strokeWidth={3} />}
+                                    </div>
                                   </button>
                                 </div>
+
+                                {/* Launch Command Area */}
+                                <div className="launch-section pt-5 border-t border-stone-100">
+                                  <div className="flex items-center gap-3">
+                                    <Button
+                                      className="launch-primary-btn flex-1 h-11 text-sm font-bold rounded-lg"
+                                      onClick={start}
+                                      disabled={!pack.questions.length}
+                                    >
+                                      <Zap size={16} fill="currentColor" />
+                                      <span>{t.run.startRun}</span>
+                                      <span className="launch-shortcut-kbd text-[10.5px] py-0.5 px-1.5 rounded ml-2">↵ Enter</span>
+                                      <ArrowRight size={15} className="ml-auto" />
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      className="launch-flashcard-btn h-11 text-xs font-semibold px-4 rounded-lg border-stone-200 hover:bg-stone-50"
+                                      onClick={() => setShowFlashcards(true)}
+                                      disabled={!pack.questions.length}
+                                      title={t.run.reviewFlashcardsTooltip}
+                                    >
+                                      <Layers3 size={15} />
+                                      <span>{t.run.flashcards}</span>
+                                    </Button>
+                                  </div>
+                                </div>
                               </section>
-                            </aside>
-                          </div>
-              </>
-            )
-          ) : state.phase === "finished" ? (
+
+                              <aside className="setup-aside">
+                                {getWeakSpotsForPack(pack, masteryStore).length > 0 && (
+                                  <div className="weak-spot-card">
+                                    <div className="weak-spot-header">
+                                      <span className="weak-spot-title">
+                                        <Zap size={13} fill="currentColor" />
+                                        {t.run.comebackSprintReady}
+                                      </span>
+                                      <span className="mastery-badge badge-weak">
+                                        {getWeakSpotsForPack(pack, masteryStore).length} {getWeakSpotsForPack(pack, masteryStore).length > 1 ? t.run.weakSpotPlural : t.run.weakSpotSingle}
+                                      </span>
+                                    </div>
+                                    <p className="weak-spot-desc">
+                                      {t.run.weakSpotTargetPrefix} {getWeakSpotsForPack(pack, masteryStore).slice(0, 2).map((w) => w.topic).join(", ")}
+                                      {getWeakSpotsForPack(pack, masteryStore).length > 2 ? ` +${getWeakSpotsForPack(pack, masteryStore).length - 2} ${t.run.weakSpotMore}` : ""} {t.run.weakSpotTargetSuffix}
+                                    </p>
+                                    <Button
+                                      size="sm"
+                                      variant="dark"
+                                      className="weak-spot-action"
+                                      onClick={handleLaunchWeakSpotSprint}
+                                      type="button"
+                                    >
+                                      <Zap size={13} fill="currentColor" />
+                                      {t.run.launchComeback}
+                                    </Button>
+                                  </div>
+                                )}
+
+                                {/* Knowledge Map & Quick-Check Rules Card */}
+                                <section className="how-card deck-intel-card rounded-2xl bg-white border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
+                                  <div>
+                                    <div className="deck-intel-header">
+                                      <div className="flex items-center justify-between mb-1.5">
+                                        <span className="text-xs font-semibold text-stone-600">
+                                          {t.run.deckConcepts}
+                                        </span>
+                                        <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200/60">
+                                          {uniqueConcepts.length} · {t.run.keyConcepts}
+                                        </span>
+                                      </div>
+                                      <div className="deck-intel-progress-track w-full h-1.5 rounded-full bg-stone-100 mt-2 overflow-hidden">
+                                        <div
+                                          className="deck-intel-progress-fill h-full bg-[#ea580c] rounded-full transition-all duration-300"
+                                          style={{
+                                            width: `${Math.max(8, Math.min(100, Math.round((uniqueConcepts.filter((c) => getMasteryLevel(masteryStore[normalizeTopicKey(c.topic)]).level === "mastered").length / Math.max(1, uniqueConcepts.length)) * 100)))}%`,
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="topic-list mt-3.5 divide-y divide-stone-100 rounded-xl border border-stone-200/70 overflow-hidden bg-white">
+                                      {uniqueConcepts.slice(0, 6).map((concept, i) => {
+                                        const topicKey = normalizeTopicKey(concept.topic);
+                                        const stats = masteryStore[topicKey];
+                                        const mastery = getMasteryLevel(stats);
+                                        const masteryLabel =
+                                          mastery.level === "untested"
+                                            ? t.run.masteryUntested
+                                            : mastery.level === "mastered"
+                                              ? `${mastery.score}% ${t.run.masteryMastered}`
+                                              : mastery.level === "weak"
+                                                ? `${mastery.score}% ${t.run.masteryNeedsReview}`
+                                                : `${mastery.score}% ${t.run.masteryLearning}`;
+                                        const badgeColor =
+                                          mastery.level === "untested"
+                                            ? "bg-stone-100 text-stone-600 border-stone-200/60"
+                                            : mastery.level === "mastered"
+                                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                              : mastery.level === "weak"
+                                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                                : "bg-amber-50 text-amber-700 border-amber-200";
+
+                                        return (
+                                          <div className="topic-item flex items-center justify-between gap-2.5 px-3 py-2.5 text-xs hover:bg-stone-50/70 transition-colors" key={concept.topic}>
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                              <span className="topic-index text-[11px] font-mono font-medium text-stone-400 w-4 shrink-0">
+                                                {String(i + 1).padStart(2, "0")}
+                                              </span>
+                                              <span className="topic-item-title font-medium text-stone-800 truncate" title={concept.topic}>
+                                                {concept.topic}
+                                              </span>
+                                            </div>
+                                            <span className={`text-[10.5px] font-medium px-2 py-0.5 rounded-md border ${badgeColor} shrink-0`}>
+                                              {masteryLabel}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  <div className="arena-rules-card mt-5 pt-4 border-t border-stone-200/70">
+                                    <div className="text-xs font-semibold text-stone-600 mb-2">
+                                      {t.run.howToPlay}
+                                    </div>
+                                    <div className="arena-rules-grid grid grid-cols-3 gap-2">
+                                      <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
+                                        {state.noLives ? (
+                                          <ShieldCheck size={14} className="text-emerald-600" />
+                                        ) : (
+                                          <Heart size={14} className="text-rose-500" />
+                                        )}
+                                        <strong className="text-xs font-semibold text-stone-800">
+                                          {state.noLives ? t.run.quickCheckTarget : t.run.livesCount}
+                                        </strong>
+                                      </div>
+                                      <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
+                                        <Clock3 size={14} className="text-amber-500" />
+                                        <strong className="text-xs font-semibold text-stone-800">
+                                          {state.untimed ? t.run.untimedNoLivesDefault : t.run.timerCount}
+                                        </strong>
+                                      </div>
+                                      <div className="rule-tile py-2.5 px-1 rounded-lg bg-stone-50 border border-stone-200/60 text-center flex flex-col items-center gap-1">
+                                        <Flame size={14} className="text-orange-500" />
+                                        <strong className="text-xs font-semibold text-stone-800">{t.run.streakBonus}</strong>
+                                      </div>
+                                    </div>
+                                    <button
+                                      className="learn-link mt-3 flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-orange-600 transition-colors"
+                                      onClick={() => openPanel("help")}
+                                    >
+                                      <span>{t.run.howToPlay}</span>
+                                      <ArrowUpRight size={13} />
+                                    </button>
+                                  </div>
+                                </section>
+                              </aside>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    ) : state.phase === "finished" ? (
               <RunSummary
                 state={state}
                 pack={pack!}
@@ -1861,6 +1960,11 @@ export function SoloEngine({
                 onExport={() => setShareOpen(true)}
                 onSprintMissed={handleLaunchWeakSpotSprint}
                 onExportCheatSheet={handleExportCheatSheet}
+                readiness={cramPlan.readiness}
+                nextActionLabel={cramNextActionLabel}
+                onNextStep={handleRunNextCramStep}
+                isMockFinal={isCurrentMockFinal}
+                mockFinalPassed={currentMockFinalPassed}
               />
             ) : (
               <div className="play-grid">
@@ -1910,18 +2014,14 @@ export function SoloEngine({
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <Clock3 size={14} className="text-amber-600 shrink-0" />
-                          <span className="truncate">
-                            {language === "vi"
-                              ? "Chế độ Ôn Cấp Tốc Không Giới Hạn — Bỏ đếm ngược 15s, mở đáp án ngay"
-                              : "Untimed Cram Mode — No 15s timer, instant answer unlock"}
-                          </span>
+                          <span className="truncate">{t.run.untimedNoLivesDefault}</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => toggleUntimed()}
                           className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 underline hover:text-amber-900 dark:hover:text-amber-100 shrink-0 cursor-pointer"
                         >
-                          {language === "vi" ? "Bật lại 15s" : "Switch to 15s"}
+                          {t.run.switchToTimed}
                         </button>
                       </div>
                     )}
@@ -1948,7 +2048,7 @@ export function SoloEngine({
                         metadata={pack ? pack.metadata[current.id] : undefined}
                         unlockAt={state.unlockAt}
                         last={
-                          state.lives === 0 ||
+                          (!state.noLives && state.lives === 0) ||
                           state.index + 1 === state.queue.length
                         }
                         onNext={next}
@@ -2040,11 +2140,7 @@ export function SoloEngine({
                       <Layers3 size={14} />
                       {mode === "variants" ? t.run.conceptRemix : t.run.classicRecall}
                       <span>
-                        {state.untimed
-                          ? language === "vi"
-                            ? "Không giới hạn"
-                            : "Untimed Cram"
-                          : t.run.perQuestion15s}
+                        {state.untimed ? t.run.untimedNoLivesDefault : t.run.perQuestion15s}
                       </span>
                     </div>
                   </section>
@@ -2063,8 +2159,7 @@ export function SoloEngine({
                 </aside>
               </div>
             )}
-                  </>
-                )}
+                </>
               </div>
             </div>
           </main>
@@ -2079,7 +2174,10 @@ export function SoloEngine({
             }
           }}
           onSelectSamplePack={handleLoadSamplePack}
-          onGoToUpload={() => setActiveTab("ingest")}
+          onGoToUpload={() => {
+            setTutorialOpen(false);
+            scrollToUpload();
+          }}
         />
         <FeedbackDialog
           open={feedbackOpen}
@@ -2236,7 +2334,7 @@ export function SoloEngine({
           </div>
         </Dialog>
         <Dialog
-          open={state.phase === "paused" && !panel}
+          open={state.phase === "paused" && !panel && !coachDrawerOpen}
           onOpenChange={(open) => {
             if (!open) dispatch({ type: "RESUME", now: Date.now() });
           }}
@@ -2259,13 +2357,16 @@ export function SoloEngine({
           open={libraryOpen}
           onOpenChange={(open) => {
             setLibraryOpen(open);
-            if (!open && state.phase === "paused" && !panel) {
+            if (!open && state.phase === "paused" && !panel && !coachDrawerOpen) {
               dispatch({ type: "RESUME", now: Date.now() });
             }
           }}
           onSelectPack={handleSelectPackFromLibrary}
           onHostArena={handleHostArena}
-          onOpenUpload={() => setActiveTab("ingest")}
+          onOpenUpload={() => {
+            setLibraryOpen(false);
+            scrollToUpload();
+          }}
         />
         {pack && (
           <PackShareDialog
@@ -2280,6 +2381,64 @@ export function SoloEngine({
           onClose={() => setPricingOpen(false)}
           initialReason={pricingReason}
         />
+
+        {coachDrawerOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px]"
+              onClick={closeCoachDrawer}
+              aria-hidden="true"
+            />
+            <aside
+              data-testid="inline-coach-drawer"
+              role="complementary"
+              aria-label={t.nav.coachInlineTitle}
+              className="fixed inset-y-0 right-0 z-50 w-full sm:w-[480px] md:w-[540px] max-w-full bg-[#fafbf9] dark:bg-stone-950 border-l border-[#e2e5dc] dark:border-stone-800 shadow-2xl flex flex-col"
+            >
+              <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#e2e5dc] dark:border-stone-800 bg-white dark:bg-stone-900 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-lg bg-[#fff1eb] text-[#e85d2a] border border-[#f5d2c2] flex items-center justify-center shrink-0">
+                    <GraduationCap size={16} />
+                  </span>
+                  <h2 className="text-sm font-bold text-[#1c211a] dark:text-stone-100 truncate">
+                    {t.nav.coachInlineTitle}
+                  </h2>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={closeCoachDrawer}
+                  aria-label={t.nav.coachDrawerClose}
+                  className="h-8 px-2.5 text-xs font-semibold border-[#e2e5dc] hover:bg-stone-100 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <X size={14} />
+                  <span>{t.nav.coachDrawerClose}</span>
+                </Button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+                <CoachPanel
+                  key={coachDebriefRunId || "coach-general"}
+                  document={document}
+                  activeFocus={coachFocus}
+                  debriefRunId={coachDebriefRunId}
+                  onClearFocus={() => setCoachFocus(null)}
+                  onSelectCitation={(sourceId) => handleCitationClick(sourceId)}
+                  onOpenUpload={() => {
+                    closeCoachDrawer();
+                    scrollToUpload();
+                  }}
+                  onOpenPricing={(reason) => {
+                    setPricingReason(reason || null);
+                    setPricingOpen(true);
+                  }}
+                  onBackToQuiz={closeCoachDrawer}
+                  backToQuizLabel={t.nav.coachDrawerClose}
+                />
+              </div>
+            </aside>
+          </>
+        )}
       </div>
     </MotionConfig>
   );

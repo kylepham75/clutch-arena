@@ -1,0 +1,13 @@
+{
+  "id": "P013",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I can already grab 15 free questions, a sample note, and cached course packs without putting down a card, and whatever I'm missing I usually swap with classmates in our Discord study group. I'm not paying $3.99 for a 7-day pass unless I hit a hard wall with no other free option.",
+  "objection": "My biggest worry is whether uploading a heavy 100+ slide PDF at midnight before an exam will lag, time out, or hit the 15MB cap right when I'm panicking—and $3.99 for ROW feels steep for a single week when I see it's ~$1.90 elsewhere.",
+  "would_change_my_mind": "Seeing real proof it handles a 100+ slide PDF cleanly in seconds right at midnight, combined with actually getting blocked by the 15-question free cap before a final when nobody in my group chat has notes.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 4,
+  "price_too_expensive": 7
+}

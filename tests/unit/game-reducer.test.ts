@@ -16,6 +16,8 @@ function start(count = 5) {
     type: "START",
     mode: "exact",
     now: 1_000,
+    untimed: false,
+    noLives: false,
   });
 }
 function submit(
@@ -171,9 +173,10 @@ describe("solo game transitions", () => {
 });
 
 describe("untimed cram mode", () => {
-  it("defaults to untimed: false with 15s deadline and 4s lock on wrong answers", () => {
+  it("supports timed mode when untimed: false is specified with 15s deadline and 4s lock on wrong answers", () => {
     const state = start();
     expect(state.untimed).toBe(false);
+    expect(state.noLives).toBe(false);
     expect(state.deadline).toBe(1_000 + QUESTION_DURATION_MS);
     const wrong = submit(state, false, 2_000);
     expect(wrong.unlockAt).toBe(2_000 + WRONG_ANSWER_PAUSE_MS);
@@ -186,6 +189,7 @@ describe("untimed cram mode", () => {
       mode: "exact",
       now: 1_000,
       untimed: true,
+      noLives: false,
     });
     expect(state.untimed).toBe(true);
 
@@ -306,6 +310,75 @@ describe("untimed cram mode", () => {
     const reset = gameReducer(resumed, { type: "RESET" });
     expect(reset.phase).toBe("ready");
     expect(reset.untimed).toBe(true);
+  });
+});
+
+describe("untimed, no-lives default (Quick-Check)", () => {
+  it("createGame() defaults to untimed: true and noLives: true", () => {
+    const initial = createGame(mockMicroeconomics.questions.slice(0, 5));
+    expect(initial.untimed).toBe(true);
+    expect(initial.noLives).toBe(true);
+
+    const started = gameReducer(initial, {
+      type: "START",
+      mode: "exact",
+      now: 1_000,
+    });
+    expect(started.untimed).toBe(true);
+    expect(started.noLives).toBe(true);
+  });
+
+  it("missing 4+ questions in default Quick-Check mode does not decrement lives or terminate early", () => {
+    let state = gameReducer(createGame(mockMicroeconomics.questions.slice(0, 5)), {
+      type: "START",
+      mode: "exact",
+      now: 1_000,
+    });
+
+    for (let i = 0; i < 4; i++) {
+      state = submit(state, false, 2_000 + i * 1_000);
+      expect(state.lives).toBe(3);
+      expect(state.unlockAt).toBe(2_000 + i * 1_000);
+      state = next(state);
+      expect(state.phase).toBe("answering");
+    }
+
+    expect(state.lives).toBe(3);
+    expect(state.attempts).toHaveLength(4);
+    expect(state.phase).toBe("answering");
+
+    while (state.phase === "answering") {
+      state = next(submit(state, true, 10_000));
+    }
+    expect(state.phase).toBe("finished");
+    expect(state.lives).toBe(3);
+  });
+
+  it("TOGGLE_UNTIMED to false enables timed 3-lives mode and toggling back restores untimed no-lives mode", () => {
+    let state = gameReducer(createGame(mockMicroeconomics.questions.slice(0, 5)), {
+      type: "START",
+      mode: "exact",
+      now: 1_000,
+    });
+    expect(state.untimed).toBe(true);
+    expect(state.noLives).toBe(true);
+
+    state = gameReducer(state, {
+      type: "TOGGLE_UNTIMED",
+      untimed: false,
+      now: 5_000,
+    });
+    expect(state.untimed).toBe(false);
+    expect(state.noLives).toBe(false);
+    expect(state.deadline).toBe(5_000 + QUESTION_DURATION_MS);
+
+    state = gameReducer(state, {
+      type: "TOGGLE_UNTIMED",
+      untimed: true,
+      now: 6_000,
+    });
+    expect(state.untimed).toBe(true);
+    expect(state.noLives).toBe(true);
   });
 });
 

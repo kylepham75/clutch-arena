@@ -1,0 +1,13 @@
+{
+  "id": "P018",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "Paying $3.99 for a pass that disappears in 7 days doesn't feel worth it when my study group already shares past-paper links and split packets we can keep all term. In a normal week I'd just bookmark the free tier for later instead of paying upfront or herding two friends to split $8.99.",
+  "objection": "Real past papers show what the professor actually puts on the midterm, whereas I don't know if AI-remixed questions from slides match exam difficulty—and a 7-day timer feels stingy for something I'd only use two nights before the test.",
+  "would_change_my_mind": "If I tried the free tier on my 120-slide corporate finance deck 48 hours before the midterm and saw the cheat sheet and questions genuinely matched my professor's style, I'd get two classmates to split the $8.99 squad pack.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 2,
+  "price_expensive": 5,
+  "price_too_expensive": 8
+}

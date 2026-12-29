@@ -1247,7 +1247,7 @@ export function NoteRenderer({
             <Button
               size="sm"
               onClick={handleExportPdf}
-              className="bg-[#e96b44] hover:bg-[#d95e37] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="bg-[#b83d10] hover:bg-[#9e330d] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Printer size={14} />
               <span>{t.notes.exportPdfBtn}</span>

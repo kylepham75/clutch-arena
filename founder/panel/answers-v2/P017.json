@@ -1,0 +1,13 @@
+{
+  "id": "P017",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "The VietQR option removes my auto-renew worry and 49,000 VND is cheap, but I never pay for a new study tool before checking real Reddit or student reviews, especially when I'm just scrolling in a normal week and there's a free tier to test first.",
+  "objection": "I don't see independent reviews from other students yet, and the mention of percentage quotas makes me worry I could pay right before an exam and hit a usage limit or get buggy formulas when I only have 48 hours left.",
+  "would_change_my_mind": "Real posts on Reddit or my university study groups showing it accurately parsed a professor's actual finance or STEM slides without hallucinations, plus trying the free tier on one of my own decks right before midterms.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
+}

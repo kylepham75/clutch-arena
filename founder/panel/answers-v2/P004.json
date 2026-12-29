@@ -1,0 +1,13 @@
+{
+  "id": "P004",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already drop lecture PDFs into free ChatGPT Study Mode, Gemini, and NotebookLM for $0, so paying for a study app in a normal week feels unnecessary. For real exam prep, a 20k-50k VND copy-shop past paper packet gives me actual past questions for less than a 7-day pass.",
+  "objection": "Why pay $3.99 (49,000 VND) for a 7-day clock when free AI tools already summarize my slides and the 50-player tutor tier I'd need for bigger study groups is a $19.99/mo recurring subscription?",
+  "would_change_my_mind": "If I tested the free tier on messy quant slides and saw it catch lecturer notation errors that ChatGPT and NotebookLM genuinely missed, paired with a cheap one-time tutor pass instead of a monthly plan.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 5
+}

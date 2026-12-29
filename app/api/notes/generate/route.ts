@@ -53,6 +53,31 @@ const MAX_NOTES_JSON_BYTES = 2 * 1024 * 1024;
 const NOTES_REQUEST_TIMEOUT_MS = 240_000;
 let activeNotesRequests = 0;
 
+function parseNightIndex(
+  raw: unknown,
+): { ok: true; nightIndex?: 1 | 2 | 3 } | { ok: false } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, nightIndex: undefined };
+  }
+  if (typeof raw === "number") {
+    if (raw === 1 || raw === 2 || raw === 3) {
+      return { ok: true, nightIndex: raw };
+    }
+    return { ok: false };
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      return { ok: true, nightIndex: undefined };
+    }
+    if (trimmed === "1") return { ok: true, nightIndex: 1 };
+    if (trimmed === "2") return { ok: true, nightIndex: 2 };
+    if (trimmed === "3") return { ok: true, nightIndex: 3 };
+    return { ok: false };
+  }
+  return { ok: false };
+}
+
 async function readBoundedRequestBuffer(
   request: NextRequest,
   maxBytes: number,
@@ -326,6 +351,38 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const parsedNight = parseNightIndex(formData.get("nightIndex"));
+      if (!parsedNight.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: {
+              code: "INVALID_SLIDES_PAYLOAD",
+              message: "nightIndex must be 1, 2, or 3 if provided.",
+            },
+          },
+          400,
+        );
+      }
+      if (
+        (parsedNight.nightIndex === 2 || parsedNight.nightIndex === 3) &&
+        !isPaidTier(effectiveTier)
+      ) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: {
+              code: "NIGHT_PAYWALL_REQUIRED",
+              message:
+                "Night 1 is free. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3.",
+              nightIndex: parsedNight.nightIndex,
+              requiredTier: "cram_pass",
+            },
+          },
+          403,
+        );
+      }
+
       const file = formData.get("file");
       const rawFocus = formData.get("focus");
       if (typeof rawFocus === "string" && rawFocus.trim()) {
@@ -493,6 +550,38 @@ export async function POST(request: NextRequest) {
             },
           },
           400,
+        );
+      }
+
+      const parsedNight = parseNightIndex(jsonBody?.nightIndex);
+      if (!parsedNight.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: {
+              code: "INVALID_SLIDES_PAYLOAD",
+              message: "nightIndex must be 1, 2, or 3 if provided.",
+            },
+          },
+          400,
+        );
+      }
+      if (
+        (parsedNight.nightIndex === 2 || parsedNight.nightIndex === 3) &&
+        !isPaidTier(effectiveTier)
+      ) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: {
+              code: "NIGHT_PAYWALL_REQUIRED",
+              message:
+                "Night 1 is free. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3.",
+              nightIndex: parsedNight.nightIndex,
+              requiredTier: "cram_pass",
+            },
+          },
+          403,
         );
       }
 

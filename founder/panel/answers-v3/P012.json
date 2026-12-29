@@ -1,0 +1,13 @@
+{
+  "id": "P012",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already keep free ChatGPT and NotebookLM open for all my classes, so paying 49,000 VND feels pointless when I can upload my slides there for free. Even with no auto-renewal on VietQR, getting burned by Mindgrasp and Quizlet makes me assume most paid study apps are just marked-up AI wrappers.",
+  "objection": "Why would I spend even $1.90 when ChatGPT Study Mode, NotebookLM, and Gemini are already free in my browser and I have no proof this actually catches lecturer notation better than they do?",
+  "would_change_my_mind": "Trying the 0đ free tier on my actual Corporate Finance or Microeconomics slides and seeing it keep my professor's exact formulas while ChatGPT or NotebookLM clearly botches or rewrites them.",
+  "price_too_cheap": 0.25,
+  "price_cheap": 1,
+  "price_expensive": 2,
+  "price_too_expensive": 4
+}

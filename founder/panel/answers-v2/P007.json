@@ -1,0 +1,13 @@
+{
+  "id": "P007",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "I have been burned by AI study tools hallucinating minus signs and mangling LaTeX on 150-slide finance decks, so I would test the free tier on my own slides before spending anything. A 7-day refund guarantee does not help if a subtle equation error tanks a midterm I was cramming for 48 hours beforehand.",
+  "objection": "Even if it promises exact slide citations and notation preservation, I still have to audit every formula against my professor's PDF manually, and the vague percentage quotas do not tell me whether one 150-slide Corporate Finance deck will burn through my allowance.",
+  "would_change_my_mind": "Running my actual 150-slide Corporate Finance PDF through the free tier without getting cut off at a single section and verifying zero LaTeX errors or dropped subscripts against my professor's slides.",
+  "price_too_cheap": 1,
+  "price_cheap": 4,
+  "price_expensive": 12,
+  "price_too_expensive": 20
+}

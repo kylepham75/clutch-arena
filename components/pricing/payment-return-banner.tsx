@@ -283,7 +283,7 @@ export function PaymentReturnBanner() {
     : isCancelled
       ? "bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300"
       : isVerifying
-        ? "bg-[#e85d2a]/12 text-[#e85d2a] dark:bg-[#e85d2a]/20 dark:text-[#ed9a78]"
+        ? "bg-[#e85d2a]/12 text-[#b83d10] dark:bg-[#e85d2a]/20 dark:text-[#ed9a78]"
         : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300";
 
   const title = isError

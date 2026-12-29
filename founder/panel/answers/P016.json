@@ -3,11 +3,11 @@
   "buys": false,
   "purchases_first_month": 0,
   "reason_code": "habit",
-  "reason": "In a normal week I'm not paying ahead of time for an exam cram pass because I never start studying until 48 hours before a midterm. When panic actually hits, I already dump my slides into free AI tools and grab past-exam PDFs from upperclassmen on Zalo instead of spending 49,000 VND on a new app.",
-  "objection": "Even with an untimed toggle, the whole Clutch Arena sprint-timer and live-room vibe feels stressful and overcomplicated when I'm tired at midnight and just want fast answers—plus I doubt it handles messy mixed English-Vietnamese lecture slides better than free ChatGPT well enough to justify paying.",
-  "would_change_my_mind": "Seeing a classmate in my Zalo study group prove the free preview actually nails our specific messy English-Vietnamese past-exam PDF right before a midterm with zero broken formulas.",
+  "reason": "In a normal week I am not buying a 7-day cram pass when I only open my 150-slide PDFs two nights before the midterm. Even during exam week, my instinct is to try the free Night 1 pack alongside free AI and senior past papers on Zalo before spending 49,000 VND.",
+  "objection": "A 10-to-15 question Quick-Check feels too light for real Corporate Finance or Microeconomics calculation drills, and I doubt I need to pay for Weeks 5-12 just to survive a midterm.",
+  "would_change_my_mind": "If the 49,000 VND pass included a full 40-50 question calculation mock exam matched to my lecturer's exact slides instead of a 10-15Q check, I would pay via VietQR two nights before the test.",
   "price_too_cheap": 0.5,
-  "price_cheap": 1.0,
-  "price_expensive": 2.0,
-  "price_too_expensive": 3.5
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
 }

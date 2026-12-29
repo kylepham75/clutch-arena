@@ -11,6 +11,8 @@ export const ingestionOptionsSchema = z
     multiFile: z.boolean().optional(),
     tier: z.string().optional(),
     rescanPages: z.array(z.number().int().min(1).max(150)).max(150).optional(),
+    courseId: z.string().trim().max(120).optional(),
+    nightIndex: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   })
   .strict();
 export type IngestionOptions = z.infer<typeof ingestionOptionsSchema>;

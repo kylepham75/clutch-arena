@@ -1,0 +1,13 @@
+{
+  "id": "P019",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "In a normal week I'm going to squeeze the free Contender tier, cached packs, and whatever past papers are already floating around our Zalo and Discord class groups before spending anything. Paying 49,000 VND for just a 7-day timer doesn't make sense when I'm not completely blocked.",
+  "objection": "Why pay 49,000 VND ($3.99 ROW) for something that expires in 7 days when a 20k-50k VND copy-shop past paper packet gives me real questions from my professor that I can keep all semester?",
+  "would_change_my_mind": "If I were completely blocked 48 hours before a hard quant final with no past papers in our Zalo group, or if a group split brought the pass down to around 20k-25k VND ($1).",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1,
+  "price_expensive": 2.5,
+  "price_too_expensive": 4
+}

@@ -1,0 +1,149 @@
+{
+ "business": "Clutch Arena",
+ "seed": 7,
+ "dealt": 20,
+ "answered": 20,
+ "skipped": [],
+ "buys": 0,
+ "passes": 20,
+ "buy_rate": 0.0,
+ "by_segment": [
+  [
+   "Global (ROW) undergrad",
+   7,
+   0.0
+  ],
+  [
+   "Peer tutor / TA / study-group leader",
+   2,
+   0.0
+  ],
+  [
+   "Vietnam undergrad (UEH/FTU/HUST/RMIT/VinUni)",
+   11,
+   0.0
+  ]
+ ],
+ "by_behaviour": [
+  [
+   "Free-AI loyalist",
+   4,
+   0.0
+  ],
+  [
+   "Deal hunter / free-tier stretcher",
+   3,
+   0.0
+  ],
+  [
+   "Group study organizer",
+   3,
+   0.0
+  ],
+  [
+   "Last-minute 48h crammer",
+   5,
+   0.0
+  ],
+  [
+   "Formula-paranoid quant student",
+   2,
+   0.0
+  ],
+  [
+   "Subscription-burned skeptic",
+   3,
+   0.0
+  ]
+ ],
+ "by_income": [
+  [
+   "$14,000 and up",
+   8,
+   0.0
+  ],
+  [
+   "$3,000 to $14,000",
+   9,
+   0.0
+  ],
+  [
+   "under $3,000",
+   3,
+   0.0
+  ]
+ ],
+ "why_not": [
+  [
+   "habit",
+   9,
+   [
+    "I already have free ChatGPT Study Mode and NotebookLM open in my other tab, so I'm not paying $3.99 for seven days when I can paste my lecture PDFs there for free. I'd maybe try the free single-file option out of curiosity, then go right back to my usual free workflow.",
+    "I'm taking the free 15-question Contender tier first because it requires no card and might already be enough to review for a midterm. I only ever pull out my card when a free allowance hard-blocks me right before an exam and I've seen real student reviews on Reddit."
+   ],
+   [
+    "P001",
+    "P002"
+   ]
+  ],
+  [
+   "price",
+   5,
+   [
+    "Paying $3.99 for only seven days feels hard to justify in a normal week when my study group already shares past-paper links and permanent packets for free or less. I might mess around with the free tier, but I am not paying for a ticking clock unless an exam is right in front of us.",
+    "When ChatGPT Study Mode, NotebookLM, and Gemini are already free, I am not going to pay 49,000 VND (~$1.90) on first sight—especially when I can already test one file for free two nights before my midterm."
+   ],
+   [
+    "P003",
+    "P005"
+   ]
+  ],
+  [
+   "trust",
+   5,
+   [
+    "Two nights before a corporate finance midterm, I cannot risk trusting an AI tool with a 150-slide deck when a single flipped sign or broken LaTeX string costs me and my study group points. I would test the free tier first at most, because a refund guarantee does not give me back the hours I spend double-checking every equation against my professor's slides anyway.",
+    "After getting burned by surprise charges on paid study apps before, I don't trust shelling out cash for another AI exam tool when ChatGPT Study Mode, NotebookLM, and Gemini already let me upload my lecture PDFs for free. Even with VietQR and a zero-error promise, I'd just stick to free tools or at most test the 0đ limit without paying."
+   ],
+   [
+    "P007",
+    "P010"
+   ]
+  ],
+  [
+   "need",
+   1,
+   [
+    "In a normal week I'm not spending 49,000 VND (~$1.90) on a cram pass when I only study two nights before a midterm and the 0đ Contender tier already gives me 15 questions for free."
+   ],
+   [
+    "P016"
+   ]
+  ]
+ ],
+ "why_yes": [],
+ "flip": [
+  "If ChatGPT and NotebookLM kept mangling my professor's exact formulas right before a tough final and the pass cost around $1.50 instead of $3.99.",
+  "Independent Reddit threads from quant-heavy students confirming the formula sheet caught subtle slide notation without errors, plus actually getting hard-blocked after burning through the 15 free questions 48 hours before a final.",
+  "If it were 48 hours before a tough Corporate Finance midterm and the free 15-question trial matched my professor's exact slide notation cleanly, I could probably get two friends in our group chat to split the $8.99 squad pack.",
+  "Trying my actual math-heavy slides on the free tier and seeing zero broken LaTeX, exact lecturer notation, and noticeably sharper exam-trap drills than ChatGPT gives—at a price closer to a cheap copy-shop packet or split across my study group for finals.",
+  "Real reviews on Reddit or university student groups showing side-by-side examples where it nailed professor-specific quantitative formulas that ChatGPT and NotebookLM got wrong.",
+  "If free ChatGPT or NotebookLM mangled my professor's notation on a tough Corporate Finance or Econometrics midterm and the free 1-file tier actually gave me a clean, slide-accurate sheet that saved my grade, I might spend 49,000 VND right before finals.",
+  "Letting me run one complete 100+ slide quant deck on the free tier—with a side-by-side slide citation check showing zero broken LaTeX and exact lecturer subscripts—before asking me to pay for a pass.",
+  "If we were 48 hours before a hard Corporate Finance or STEM midterm and ChatGPT kept botching our professor's notation, I'd pitch the 119,000 VND 3-Seat Squad Pack to two classmates on Zalo.",
+  "Trying the free 1-file test on my gnarliest Corporate Finance slides 48 hours before a midterm and seeing it nail every subscript and notation quirk cleanly—then running out of questions right when I still had 4 more decks to drill.",
+  "Trying the free tier on one of my actual 120-slide corporate finance PDFs and seeing it preserve my lecturer's exact formulas and notation cleanly where ChatGPT and Gemini hallucinate or rewrite symbols.",
+  "If I'm 48 hours out from a Corporate Finance midterm with no copy-shop past papers available, and the free 15-question trial nails my professor's exact slide formulas and exam style.",
+  "Trying the 0đ free tier on my actual Corporate Finance or Microeconomics slides and seeing it keep my professor's exact formulas while ChatGPT or NotebookLM clearly botches or rewrites them.",
+  "Seeing real proof it handles a 100+ slide PDF cleanly in seconds right at midnight, combined with actually getting blocked by the 15-question free cap before a final when nobody in my group chat has notes.",
+  "Testing my own 120-slide corporate finance PDF on the free tier and seeing every single professor formula and symbol render accurately without rewriting notation.",
+  "Consistent positive reviews on Reddit from other quant students plus running one of my own messy lecture PDFs through the free tier with zero LaTeX or sign errors.",
+  "If the midterm covers 4-5 separate slide decks and I hit the 1-file/1-section note limit at midnight two days before the exam, I'd pay 49,000 VND via VietQR for the 7-day pass.",
+  "Real Reddit or university-group reviews from students confirming it nailed their professor's exact formulas, right when I'm two nights out from a midterm and hit the free tier's 1-file limit.",
+  "Having the free test nail my 150-slide corporate finance deck without botching my prof's notation, and letting me keep the generated drills after the 7 days.",
+  "If I were completely blocked 48 hours before a hard quant final with no past papers in our Zalo group, or if a group split brought the pass down to around 20k-25k VND ($1).",
+  "Seeing proof on real university Corporate Finance or Accounting slides that free ChatGPT/Gemini misread my professor's notation while Clutch Arena gives me an accurate, ready-to-print cheat sheet and harder exam-style number drills in under a minute."
+ ],
+ "purchases_first_month_per_buyer": null,
+ "price_answers": 20
+}

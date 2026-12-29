@@ -5,7 +5,10 @@ import { readMultiUpload } from "@/lib/ingestion/read-multi-upload";
 import {
   createMultiIngestionHandler,
   MULTI_SHARED_CACHE_PIPELINE_VERSION,
+  partitionFilesForNightChunk,
+  validateNightChunkBudget,
 } from "@/lib/ingestion/multi-handler";
+import { ingestionOptionsSchema } from "@/lib/schemas/ingestion";
 import {
   resetQuotaLedgersForTests,
   toClientQuota,
@@ -905,5 +908,192 @@ describe("multi ingestion HTTP handler", () => {
         },
       },
     );
+  });
+
+  it("appends Night index to generated pack subtitle without duplicating or breaking omitted nightIndex", async () => {
+    const generate = vi.fn().mockResolvedValue({
+      ...mockResult,
+      pack: {
+        ...mockMicroeconomics,
+        subtitle: "Lecture Summary",
+      },
+    });
+    const checkConfiguration = vi.fn();
+
+    const formWithNight = new FormData();
+    formWithNight.append("files", new File([studyText], "notesA.txt", { type: "text/plain" }));
+    formWithNight.set(
+      "options",
+      JSON.stringify({
+        operation: "generate",
+        questionCount: 10,
+        courseId: "econ-101",
+        nightIndex: 2,
+      }),
+    );
+
+    const handler = createMultiIngestionHandler({ generate, checkConfiguration });
+    const res1 = await handler(
+      new Request("http://localhost:3000/api/ingest/multi", {
+        method: "POST",
+        body: formWithNight,
+      }),
+    );
+    const json1 = await res1.json();
+    expect(res1.status).toBe(200);
+    expect(json1.pack.subtitle).toBe("Lecture Summary · Night 2");
+
+    // Does not duplicate if already present
+    generate.mockResolvedValueOnce({
+      ...mockResult,
+      pack: {
+        ...mockMicroeconomics,
+        subtitle: "Lecture Summary · Night 2",
+      },
+    });
+    const formWithNightAgain = new FormData();
+    formWithNightAgain.append("files", new File([studyText], "notesA.txt", { type: "text/plain" }));
+    formWithNightAgain.set(
+      "options",
+      JSON.stringify({ operation: "generate", questionCount: 10, nightIndex: 2 }),
+    );
+    const res2 = await handler(
+      new Request("http://localhost:3000/api/ingest/multi", {
+        method: "POST",
+        body: formWithNightAgain,
+      }),
+    );
+    const json2 = await res2.json();
+    expect(res2.status).toBe(200);
+    expect(json2.pack.subtitle).toBe("Lecture Summary · Night 2");
+
+    // Preserves subtitle unchanged when nightIndex is omitted
+    generate.mockResolvedValueOnce({
+      ...mockResult,
+      pack: {
+        ...mockMicroeconomics,
+        subtitle: "Lecture Summary",
+      },
+    });
+    const formWithoutNight = new FormData();
+    formWithoutNight.append("files", new File([studyText], "notesA.txt", { type: "text/plain" }));
+    formWithoutNight.set(
+      "options",
+      JSON.stringify({ operation: "generate", questionCount: 10 }),
+    );
+    const res3 = await handler(
+      new Request("http://localhost:3000/api/ingest/multi", {
+        method: "POST",
+        body: formWithoutNight,
+      }),
+    );
+    const json3 = await res3.json();
+    expect(res3.status).toBe(200);
+    expect(json3.pack.subtitle).toBe("Lecture Summary");
+  });
+});
+
+describe("chunked cram night ingestion helpers & schema", () => {
+  it("partitionFilesForNightChunk splits 0, 1, 4, 5, 12 files and supports custom chunk sizes", () => {
+    expect(partitionFilesForNightChunk([])).toEqual([]);
+    expect(partitionFilesForNightChunk(["a"])).toEqual([["a"]]);
+    expect(partitionFilesForNightChunk(["a", "b", "c", "d"])).toEqual([["a", "b", "c", "d"]]);
+    expect(partitionFilesForNightChunk(["a", "b", "c", "d", "e"])).toEqual([
+      ["a", "b", "c", "d"],
+      ["e"],
+    ]);
+
+    const twelve = Array.from({ length: 12 }, (_, i) => `f${i + 1}`);
+    const chunksOf4 = partitionFilesForNightChunk(twelve);
+    expect(chunksOf4).toHaveLength(3);
+    expect(chunksOf4.map((c) => c.length)).toEqual([4, 4, 4]);
+
+    expect(partitionFilesForNightChunk(["a", "b", "c", "d", "e"], 2)).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+      ["e"],
+    ]);
+    expect(partitionFilesForNightChunk(["a", "b", "c"], 0)).toEqual([["a"], ["b"], ["c"]]);
+  });
+
+  it("validateNightChunkBudget enforces PDF pages, extracted characters, and Haiku token cliff", () => {
+    expect(
+      validateNightChunkBudget({
+        totalPages: 150,
+        totalCharacters: 120_000,
+        estimatedTokens: 90_000,
+      }),
+    ).toEqual({
+      ok: true,
+      exceedsPages: false,
+      exceedsCharacters: false,
+      exceedsHaikuCliff: false,
+    });
+
+    expect(
+      validateNightChunkBudget({
+        totalPages: 151,
+        totalCharacters: 50_000,
+        estimatedTokens: 12_500,
+      }),
+    ).toEqual({
+      ok: false,
+      exceedsPages: true,
+      exceedsCharacters: false,
+      exceedsHaikuCliff: false,
+      reason: "PDF_PAGES_EXCEEDED",
+    });
+
+    expect(
+      validateNightChunkBudget({
+        totalPages: 80,
+        totalCharacters: 120_001,
+        estimatedTokens: 30_000,
+      }),
+    ).toEqual({
+      ok: false,
+      exceedsPages: false,
+      exceedsCharacters: true,
+      exceedsHaikuCliff: false,
+      reason: "CHARACTERS_EXCEEDED",
+    });
+
+    expect(
+      validateNightChunkBudget({
+        totalPages: 80,
+        totalCharacters: 100_000,
+        estimatedTokens: 90_001,
+      }),
+    ).toEqual({
+      ok: false,
+      exceedsPages: false,
+      exceedsCharacters: false,
+      exceedsHaikuCliff: true,
+      reason: "HAIKU_TOKEN_CLIFF",
+    });
+  });
+
+  it("ingestionOptionsSchema accepts optional courseId and nightIndex (1 | 2 | 3) and rejects nightIndex: 4", () => {
+    const valid1 = ingestionOptionsSchema.safeParse({
+      courseId: "  cs-101  ",
+      nightIndex: 1,
+    });
+    expect(valid1.success).toBe(true);
+    if (valid1.success) {
+      expect(valid1.data.courseId).toBe("cs-101");
+      expect(valid1.data.nightIndex).toBe(1);
+    }
+
+    expect(ingestionOptionsSchema.safeParse({ nightIndex: 2 }).success).toBe(true);
+    expect(ingestionOptionsSchema.safeParse({ nightIndex: 3 }).success).toBe(true);
+    expect(ingestionOptionsSchema.safeParse({}).success).toBe(true);
+
+    const invalidNight = ingestionOptionsSchema.safeParse({ nightIndex: 4 });
+    expect(invalidNight.success).toBe(false);
+
+    const invalidCourseId = ingestionOptionsSchema.safeParse({
+      courseId: "x".repeat(121),
+    });
+    expect(invalidCourseId.success).toBe(false);
   });
 });

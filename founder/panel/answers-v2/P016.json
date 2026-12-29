@@ -1,0 +1,13 @@
+{
+  "id": "P016",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "need",
+  "reason": "Two nights before a corporate finance or micro midterm, I'd just run my one 150-slide PDF through the free 15-question pack and combine it with past exams from our class group chat instead of paying 49,000 VND.",
+  "objection": "With a free tier offering 1 file and 15 questions right on the page, plus free AI tools I already use, I'm not convinced I need to spend ~$1.90 on a 7-day pass for one cram session.",
+  "would_change_my_mind": "If the 1-section free limit left out most of my 150-slide deck two nights before the exam and I could tell the 30 Concept Remix questions closely matched my professor's actual midterm calculation style.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.0,
+  "price_expensive": 2.0,
+  "price_too_expensive": 4.0
+}

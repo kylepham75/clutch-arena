@@ -1,0 +1,13 @@
+{
+  "id": "P020",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "Even though 49,000 VND (~$1.90) via VietQR without a subscription sounds fair, I already dump my lecture slides into NotebookLM, ChatGPT Study Mode, and Gemini for free two nights before a midterm. In a normal week, paying for another study tool feels unnecessary when the free tier only covers 1 file and free AI tools already handle my whole folder.",
+  "objection": "Why pay 49,000 VND when ChatGPT Study Mode, NotebookLM, and Gemini are free and let me upload all my lecture PDFs at once?",
+  "would_change_my_mind": "Seeing proof on real university Corporate Finance or Accounting slides that free ChatGPT/Gemini misread my professor's notation while Clutch Arena gives me an accurate, ready-to-print cheat sheet and harder exam-style number drills in under a minute.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6.0
+}

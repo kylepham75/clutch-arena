@@ -289,11 +289,11 @@ export default function TermsOfServicePage() {
               </li>
               <li>
                 <strong className="text-stone-900 dark:text-stone-100">
-                  {isVi ? "Chính sách hoàn tiền (Cam kết trích dẫn 100%): " : "100% Citation Refund Guarantee: "}
+                  {isVi ? "Bảo Hành Vé Ôn Lại Miễn Phí (Không Hoàn Tiền Mặt): " : "Free Retake Cram Pass Guarantee (No Cash Refund): "}
                 </strong>
                 {isVi
-                  ? "Chúng tôi cam kết mọi câu hỏi và công thức đều có trích dẫn nguồn số trang cụ thể từ slide của bạn. Nếu hệ thống tự ý bịa đặt kiến thức ngoài tài liệu bài giảng đã tải lên, bạn có quyền yêu cầu hoàn tiền 100% trong vòng 48 giờ."
-                  : "We guarantee 100% verbatim citations for all extracted questions and formulas. If our AI hallucinates facts outside your provided lecture slides, you are eligible for a 100% refund within 48 hours."}
+                  ? "Hoàn thành cả 3 Tờ Phao Sinh Tồn được máy chủ xác thực và đạt >= 70% ở cả 3 bài kiểm tra nhanh 10–15 câu trước ngày thi đã đăng ký. Nếu bạn vẫn trượt kỳ thi thực tế, gửi minh chứng để mở khóa miễn phí 1 Vé Ôn Cấp Tốc cho kỳ thi lại. Chính sách này chỉ cấp vé ôn lại miễn phí — không hoàn tiền mặt."
+                  : "Complete all 3 server-verified Survival Sheets and pass each 10–15 question quick-check (>= 70%) before your recorded exam date. If you still do not pass the real exam, submit proof to unlock a Free Retake Cram Pass for your next attempt. This guarantee provides a free digital retake pass only — no cash refunds."}
               </li>
             </ul>
           </section>
@@ -369,8 +369,8 @@ export default function TermsOfServicePage() {
             </p>
             <p>
               {isVi
-                ? "Công Cụ Hỗ Trợ Tự Học & Giới Hạn Trách Nhiệm Tối Đa: Clutch Arena chỉ là công cụ hỗ trợ tự ôn thi cá nhân (study aid only) — chúng tôi không chịu trách nhiệm về điểm thi thực tế hay kết quả học tập. Trong phạm vi tối đa pháp luật cho phép, tổng trách nhiệm pháp lý tối đa của Clutch Arena đối với mọi khiếu nại liên quan đến dịch vụ được giới hạn nghiêm ngặt ở mức giá vé đã thanh toán hoặc hoàn lại (capped at the pass price paid/refunded)."
-                : "Study Aid Only & Maximum Liability Cap: Clutch Arena is provided strictly as a personal exam study aid only — we are not responsible for actual exam grades or academic outcomes. To the maximum extent permitted by law, Clutch Arena's maximum aggregate liability for any claim arising from or related to the service is strictly capped at the pass price paid/refunded for your active study pass."}
+                ? "Công Cụ Hỗ Trợ Tự Học & Giới Hạn Trách Nhiệm Tối Đa: Clutch Arena chỉ là công cụ hỗ trợ tự ôn thi cá nhân (study aid only) — chúng tôi không chịu trách nhiệm về điểm thi thực tế hay kết quả học tập. Trong phạm vi tối đa pháp luật cho phép, tổng trách nhiệm pháp lý tối đa của Clutch Arena đối với mọi khiếu nại liên quan đến dịch vụ được giới hạn nghiêm ngặt ở mức giá vé đã thanh toán (capped at the pass price paid)."
+                : "Study Aid Only & Maximum Liability Cap: Clutch Arena is provided strictly as a personal exam study aid only — we are not responsible for actual exam grades or academic outcomes. To the maximum extent permitted by law, Clutch Arena's maximum aggregate liability for any claim arising from or related to the service is strictly capped at the pass price paid for your active study pass."}
             </p>
           </section>
 

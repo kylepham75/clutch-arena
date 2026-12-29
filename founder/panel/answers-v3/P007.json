@@ -1,0 +1,13 @@
+{
+  "id": "P007",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "Two nights before a corporate finance midterm, I cannot risk trusting an AI tool with a 150-slide deck when a single flipped sign or broken LaTeX string costs me and my study group points. I would test the free tier first at most, because a refund guarantee does not give me back the hours I spend double-checking every equation against my professor's slides anyway.",
+  "objection": "Every AI study app promises accuracy, and Turbo AI burned me with hallucinated formulas; a 1-section free preview is not enough to prove it won't mangle dense multi-line derivations or drop conditions on my full 150-slide PDF.",
+  "would_change_my_mind": "Letting me run one complete 100+ slide quant deck on the free tier—with a side-by-side slide citation check showing zero broken LaTeX and exact lecturer subscripts—before asking me to pay for a pass.",
+  "price_too_cheap": 1,
+  "price_cheap": 4,
+  "price_expensive": 12,
+  "price_too_expensive": 20
+}

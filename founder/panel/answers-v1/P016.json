@@ -2,12 +2,12 @@
   "id": "P016",
   "buys": false,
   "purchases_first_month": 0,
-  "reason_code": "habit",
-  "reason": "In a normal week I'm not cramming yet, and even 48 hours before an exam a 15-second timer, 4-second reading lock, and Socratic coaching sound stressful when I just need fast answers to pass. I'd rather test the free 1-file starter or skim my slides late at night than pay 69,000 VND for a 7-day pass right now.",
-  "objection": "The 15-second timer and 4-second reading lock feel like annoying friction that will slow me down and stress me out late at night when I'm overwhelmed by 150+ English and Vietnamese slides and just want fast answers.",
-  "would_change_my_mind": "An untimed cram mode that skips the 15-second timer and 4-second reading lock so I can get direct answers and the 2-page cheat sheet fast during exam week.",
+  "reason_code": "need",
+  "reason": "In a normal week I'm not cramming yet, and if the 0đ tier already takes my 150-slide PDF for 15 questions, notes, and an AI coach, I'll stick to that plus free ChatGPT and senior past-paper drives instead of paying 49,000 VND.",
+  "objection": "I suspect the 15-question free pack is already enough for a quick cram, and paying 49k for a 7-Day Pass with an unclear 'rolling percentage AI quota' feels risky if it throttles me at 1 a.m. two nights before my midterm.",
+  "would_change_my_mind": "Hitting the 15-question free wall 48 hours before a Corporate Finance midterm and seeing that Concept Remix and the wrong-answer explanations actually mirror real calculation questions without hidden quota lockouts.",
   "price_too_cheap": 0.5,
   "price_cheap": 1.5,
-  "price_expensive": 2.5,
-  "price_too_expensive": 4.0
+  "price_expensive": 3,
+  "price_too_expensive": 5
 }

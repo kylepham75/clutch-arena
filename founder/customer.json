@@ -1,70 +1,35 @@
 {
   "business": "Clutch Arena",
-  "target": "University students (19 to 23) in quantitative courses (Finance, Economics, Accounting, STEM) across Vietnam (UEH, RMIT, FTU, VinUni, HUST) and Global universities cramming 48-72 hours before midterms and finals",
-  "where": "Vietnam (Ho Chi Minh City & Hanoi) and Global (US, UK, EU, AU, Asia) university campuses",
-  "age": [19, 23],
+  "target": "University students (18 to 24) taking quantitative courses (Corporate Finance, Microeconomics, Macroeconomics, Financial Accounting, STEM) cramming 48-72 hours before midterms and finals, split between Vietnam (UEH, RMIT, FTU, VinUni, HUST) and Global (ROW) universities",
+  "where": "Vietnam (HCMC & Hanoi English/Vietnamese-medium campuses, ~60% of audience) and Global English-speaking universities (~40% of audience)",
+  "age": [18, 24],
   "segments": [
-    {
-      "name": "Vietnam public-university crammer (UEH, FTU, HUST)",
-      "share": 0.35,
-      "income": [2000, 4000]
-    },
-    {
-      "name": "Vietnam international-program student (RMIT, VinUni, ISB)",
-      "share": 0.25,
-      "income": [4000, 8000]
-    },
-    {
-      "name": "Global / Western university student (US, UK, EU, AU)",
-      "share": 0.25,
-      "income": [8000, 18000]
-    },
-    {
-      "name": "University TA / peer study leader / part-time tutor (VN & Global)",
-      "share": 0.15,
-      "income": [10000, 24000]
-    }
+    {"name": "Vietnam undergrad (UEH/FTU/HUST/RMIT/VinUni)", "share": 0.55, "income": [1200, 4800]},
+    {"name": "Global (ROW) undergrad", "share": 0.35, "income": [8000, 28000]},
+    {"name": "Peer tutor / TA / study-group leader", "share": 0.10, "income": [4000, 18000]}
   ],
   "behaviours": [
-    {
-      "name": "48-hour panic crammer",
-      "share": 0.30,
-      "how": "Starts studying 2-3 days before midterms, overwhelmed by 150+ English/Vietnamese slides, wants the fastest path to passing."
-    },
-    {
-      "name": "Free-tool stacker",
-      "share": 0.25,
-      "how": "Uses free ChatGPT, NotebookLM, Knowt, and campus Zalo/Google Drive exam banks before ever paying."
-    },
-    {
-      "name": "Social group studier",
-      "share": 0.20,
-      "how": "Studies with classmates in Zalo/Messenger/Discord groups, shares summarized PDFs, and competes in quiz rooms."
-    },
-    {
-      "name": "Formula-skeptical quant student",
-      "share": 0.15,
-      "how": "Double-checks every calculation and formula because generic AI tools gave them wrong math before."
-    },
-    {
-      "name": "Deal hunter / one-time pass buyer",
-      "share": 0.10,
-      "how": "Only buys if there is zero auto-renewal risk and convenient local payment (VietQR in VN or Apple Pay globally)."
-    }
+    {"name": "Last-minute 48h crammer", "share": 0.25, "how": "Downloads lecture slides two nights before the midterm and wants instant exam practice without setup."},
+    {"name": "Free-AI loyalist", "share": 0.20, "how": "Already pastes PDFs into free ChatGPT Study Mode, Gemini, or NotebookLM and resists paying for study apps."},
+    {"name": "Subscription-burned skeptic", "share": 0.15, "how": "Got hit by a surprise auto-renewal or hard-to-cancel trial on Quizlet, Mindgrasp, or Turbo AI and distrusts paid study apps."},
+    {"name": "Group study organizer", "share": 0.15, "how": "Studies with 2-4 classmates on Zalo, Messenger, or Discord and splits costs or shares past-paper links."},
+    {"name": "Formula-paranoid quant student", "share": 0.12, "how": "Checks every equation against the professor's slides because one wrong sign or unrendered LaTeX string ruins the exam."},
+    {"name": "Deal hunter / free-tier stretcher", "share": 0.13, "how": "Squeezes every free allowance (15Q packs, ads, shared links) and only pays when completely blocked."}
   ],
   "objections": [
-    "Free ChatGPT, NotebookLM, or campus Drive exam banks already cost $0",
-    "AI always hallucinates finance, math, and economics formulas and gives wrong answers",
-    "I hate study subscriptions that silently auto-renew after my exam ends",
-    "I only cram 48-72 hours before midterms and finals, not every single week",
-    "A 15-second timer and 4-second reading lock sounds stressful when I just want fast answers",
-    "If a classmate shares a free #pack= link or hosts an /arena room, why should I pay?",
-    "In Vietnam I only pay with VietQR/MoMo; globally I don't want another $20/month recurring charge"
+    "Why pay when ChatGPT Study Mode, NotebookLM, and Gemini are free?",
+    "Is the 15-question free pack already enough to cram for my midterm?",
+    "Will it silently auto-renew or charge my card after exams end like Quizlet or Mindgrasp?",
+    "Does it actually get my professor's exact formulas and LaTeX right, or does it hallucinate like Turbo AI?",
+    "Is $3.99 (49,000 VND) worth it for just 7 days compared to a 20k-50k copy-shop past paper packet?",
+    "Will it lag or time out when I upload a 100+ slide PDF at midnight before my exam?",
+    "Too many plans and rolling percentage quotas — I don't know which tier to pick."
   ],
   "habits": [
-    "your Corporate Finance or Microeconomics midterm is in 48 hours and you have 150+ lecture slides to review",
-    "your classmates drop past midterms and messy PDFs into a Zalo, Messenger, or Discord group chat",
-    "you study late at night in a dorm or campus cafe with your laptop and phone",
-    "you already tried pasting lecture PDFs into free ChatGPT or NotebookLM"
+    "you cram from 100-150 slide corporate finance or microeconomics PDFs two nights before the midterm",
+    "you already have free ChatGPT and NotebookLM open in another browser tab",
+    "you share study packs and past papers in a Zalo, Messenger, or Discord class group",
+    "you check Google or Reddit reviews before trusting any new study tool with your card",
+    "you pay by VietQR in Vietnam (or debit/Apple Pay abroad) and hate recurring monthly subscriptions"
   ]
 }

@@ -2,12 +2,12 @@
   "id": "P003",
   "buys": false,
   "purchases_first_month": 0,
-  "reason_code": "convenience",
-  "reason": "In a normal week I already share summarized PDFs in Zalo and Discord with classmates, and a 15-second timer with a 4-second reading lock sounds stressful when I'm studying late at night and just want fast answers. Since joining friends' /arena quiz rooms and trying a solo deck are free anyway, I wouldn't pay for a 7-day pass right now.",
-  "objection": "A 4-second reading lock and 15-second countdown feel slow and stressful for quantitative courses when I just want quick answers and clean formulas, and paying for a 7-day cram pass in a normal week feels unnecessary.",
-  "would_change_my_mind": "An untimed mode without the 4-second reading lock so I can get fast answers and formula cheat sheets during late-night review.",
+  "reason_code": "price",
+  "reason": "In a normal week I am not paying $3.99 for a 7-day pass when my study group already shares past-paper links on Discord and the free tier gives us an 8-player room. On my budget, paying nearly four bucks for one week of slide quizzes feels steep compared to past exam packets that actually mirror our tests.",
+  "objection": "Seven days expires fast, the rolling percentage AI quota sounds like I could still get throttled mid-cram, and I doubt slide-generated questions match what my professor puts on a quantitative exam as well as real past papers.",
+  "would_change_my_mind": "If I tested the free tier during finals week and it generated accurate quantitative practice problems for my course, and two classmates agreed to split the $8.99 Exam Squad 3-pack with me.",
   "price_too_cheap": 0.5,
   "price_cheap": 1.5,
-  "price_expensive": 4.0,
-  "price_too_expensive": 6.0
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
 }

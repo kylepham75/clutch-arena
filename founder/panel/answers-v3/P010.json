@@ -1,0 +1,13 @@
+{
+  "id": "P010",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "After getting burned by surprise charges on paid study apps before, I don't trust shelling out cash for another AI exam tool when ChatGPT Study Mode, NotebookLM, and Gemini already let me upload my lecture PDFs for free. Even with VietQR and a zero-error promise, I'd just stick to free tools or at most test the 0đ limit without paying.",
+  "objection": "Why would I pay for a cram pass when free AI tools already summarize my 120-slide finance PDFs, and paid study apps always find a way to overpromise or make refunds a hassle?",
+  "would_change_my_mind": "Trying the free tier on one of my actual 120-slide corporate finance PDFs and seeing it preserve my lecturer's exact formulas and notation cleanly where ChatGPT and Gemini hallucinate or rewrite symbols.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3,
+  "price_too_expensive": 5
+}

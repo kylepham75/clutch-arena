@@ -1,13 +1,13 @@
 {
   "id": "P005",
-  "buys": true,
-  "purchases_first_month": 1,
-  "reason_code": "price",
-  "reason": "Free ChatGPT and NotebookLM already struggle with my 150-slide decks, so paying 49,000 VND ($1.90) once via VietQR—with no $20/month auto-renewal and a timer that stays paused until Exam Week—is cheap enough for me to try right after testing one real PDF for free.",
-  "objection": "I'm skeptical it can accurately handle messy mixed English/Vietnamese slides without subtle formula mistakes like other AI tools, since a refund won't save my grade 48 hours before a midterm, and the whole 'Arena Sprint Mode' and 'Contender' framing feels cluttered when I just want fast cram notes.",
-  "would_change_my_mind": "If the free 1-PDF preview botched a formula from my own lecture slides, or if it required a recurring subscription instead of one-time VietQR.",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "Two nights before a midterm I already dump my lecture slides into NotebookLM, Gemini, or ChatGPT Study Mode for free without setting anything up. I might test the free Night 1 sheet if I'm desperate, but I wouldn't pay 49,000 VND for a new tool I've never seen reviewed on Reddit or student groups.",
+  "objection": "Why pay when ChatGPT Study Mode, NotebookLM, and Gemini are free, especially when there are no Google or Reddit reviews yet to prove it won't hallucinate or miss my lecturer's actual exam traps—and the guarantee only gives a retake pass with no cash refund.",
+  "would_change_my_mind": "Real side-by-side reviews on Reddit or Vietnamese uni student groups showing Night 1 caught professor-specific formulas and exam traps that NotebookLM and ChatGPT missed.",
   "price_too_cheap": 0.5,
-  "price_cheap": 2,
-  "price_expensive": 4.5,
-  "price_too_expensive": 8
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
 }

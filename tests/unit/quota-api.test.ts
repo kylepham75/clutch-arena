@@ -197,7 +197,7 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
           canUseNotes: true,
           canExportPdf: true,
           maxQuestionsPerRun: 30,
-          maxFilesPerUpload: tier === "cram_pass" ? 5 : 10,
+          maxFilesPerUpload: 12,
           freeRegenerationsPerDeck: expectedRegens,
         });
         assertNoRawUsdExposure(json);
@@ -213,13 +213,13 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
         tierExpiresAt: futureExp,
       });
 
-      // Spend across Deck ($0.098), Notes ($0.020), OCR ($0.010), Coach ($0.012) = $0.140 of $0.280 VN 24h budget (50%)
+      // Spend across Deck ($0.070), Notes ($0.020), OCR ($0.010), Coach ($0.010) = $0.110 of $0.220 VN 24h budget (50%)
       await checkAndReserveDeckQuota({ userId }, "pro_monthly", "deck-a", {
         actionKind: "deck",
-        estimatedCostUsd: 0.098,
+        estimatedCostUsd: 0.07,
         region: "VN",
       });
-      await recordDeckGenerationCogs({ userId }, "pro_monthly", 0.098, 0.098, "VN");
+      await recordDeckGenerationCogs({ userId }, "pro_monthly", 0.07, 0.07, "VN");
 
       await checkAndReserveDeckQuota({ userId }, "pro_monthly", "notes-a", {
         actionKind: "notes",
@@ -237,10 +237,10 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
 
       await checkAndReserveDeckQuota({ userId }, "pro_monthly", "coach-a", {
         actionKind: "coach",
-        estimatedCostUsd: 0.012,
+        estimatedCostUsd: 0.01,
         region: "VN",
       });
-      await recordDeckGenerationCogs({ userId }, "pro_monthly", 0.012, 0.012, "VN");
+      await recordDeckGenerationCogs({ userId }, "pro_monthly", 0.01, 0.01, "VN");
 
       const req = new Request("http://localhost:3000/api/quota", {
         method: "GET",
@@ -266,49 +266,49 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
   describe("24h/7d paid vs 72h/30d free rollover", () => {
     it("rolls over paid 24h window independently of 7d (168h) weekly guard and cycle ceiling", async () => {
       const userId = "rollover-paid-pro";
-      // pro VN: 24h = $0.40, 7d = $0.85, cycle = $3.80
+      // pro VN: 24h = $0.28, 7d = $0.55, cycle = $1.90
       await checkAndReserveDeckQuota(userId, "pro", "d1", {
-        estimatedCostUsd: 0.40,
+        estimatedCostUsd: 0.28,
         region: "VN",
         nowMs: BASE_NOW,
       });
-      await recordDeckGenerationCogs(userId, "pro", 0.40, 0.40, "VN", BASE_NOW);
+      await recordDeckGenerationCogs(userId, "pro", 0.28, 0.28, "VN", BASE_NOW);
 
       const at0h = await getRollingQuotaSnapshot(userId, "pro", "VN", BASE_NOW + 1000);
       expect(at0h.remainingPct).toBe(0);
       expect(at0h.mode).toBe("halted");
 
-      // After 24h: 24h window resets ($0.40 remaining), 7d guard has $0.45 left ($0.85 - $0.40 = 53%)
-      // Because $0.45 >= $0.40, primary 24h bar replenishes to 100% while weekly bar tracks 53%
+      // After 24h: 24h window resets ($0.28 remaining), 7d guard has $0.27 left ($0.55 - $0.28 = 49%)
+      // Because $0.27 < $0.28, weekly guard caps primary 24h bar at 96% while weekly bar tracks 49%
       const at24h = await getRollingQuotaSnapshot(userId, "pro", "VN", BASE_NOW + 24 * 3_600_000 + 1000);
-      expect(at24h.windowRemainingUsd).toBe(0.40);
-      expect(at24h.guardRemainingUsd).toBe(0.45);
-      expect(at24h.remainingPct).toBe(100);
-      expect(at24h.bottleneckScope).toBe("window");
-      expect(at24h.windowHours).toBe(24);
-      expect(at24h.weeklyRemainingPct).toBe(53);
+      expect(at24h.windowRemainingUsd).toBe(0.28);
+      expect(at24h.guardRemainingUsd).toBe(0.27);
+      expect(at24h.remainingPct).toBe(96);
+      expect(at24h.bottleneckScope).toBe("weekly");
+      expect(at24h.windowHours).toBe(168);
+      expect(at24h.weeklyRemainingPct).toBe(49);
       expect(at24h.weeklyWindowHours).toBe(168);
 
-      // Spend another $0.40 on day 2
+      // Spend $0.24 on day 2
       await checkAndReserveDeckQuota(userId, "pro", "d2", {
-        estimatedCostUsd: 0.40,
+        estimatedCostUsd: 0.24,
         region: "VN",
         nowMs: BASE_NOW + 24 * 3_600_000 + 2000,
       });
-      await recordDeckGenerationCogs(userId, "pro", 0.40, 0.40, "VN", BASE_NOW + 24 * 3_600_000 + 2000);
+      await recordDeckGenerationCogs(userId, "pro", 0.24, 0.24, "VN", BASE_NOW + 24 * 3_600_000 + 2000);
 
-      // On day 3 (48h): 24h window resets, but weekly guard only has $0.05 left (< $0.40) -> caps primary 24h bar at 13% and weekly at 6%
+      // On day 3 (48h): 24h window resets, but weekly guard only has $0.03 left (< $0.28) -> caps primary 24h bar at 11% and weekly at 5%
       const at48h = await getRollingQuotaSnapshot(userId, "pro", "VN", BASE_NOW + 48 * 3_600_000 + 3000);
-      expect(at48h.guardRemainingUsd).toBe(0.05);
-      expect(at48h.remainingPct).toBe(13);
+      expect(at48h.guardRemainingUsd).toBe(0.03);
+      expect(at48h.remainingPct).toBe(11);
       expect(at48h.bottleneckScope).toBe("weekly");
-      expect(at48h.weeklyRemainingPct).toBe(6);
+      expect(at48h.weeklyRemainingPct).toBe(5);
 
-      // After 168h (7d): weekly guard rolls over ($0.85), cycle ceiling ($3.00 > $0.85) does not throttle 24h/weekly bars
+      // After 168h (7d): weekly guard rolls over ($0.55), cycle ceiling ($1.38 > $0.55) does not throttle 24h/weekly bars
       const at7d = await getRollingQuotaSnapshot(userId, "pro", "VN", BASE_NOW + 168 * 3_600_000 + 5000);
-      expect(at7d.windowRemainingUsd).toBe(0.40);
-      expect(at7d.guardRemainingUsd).toBe(0.85);
-      expect(at7d.cycleRemainingUsd).toBe(3.0);
+      expect(at7d.windowRemainingUsd).toBe(0.28);
+      expect(at7d.guardRemainingUsd).toBe(0.55);
+      expect(at7d.cycleRemainingUsd).toBe(1.38);
       expect(at7d.bottleneckScope).toBe("window");
       expect(at7d.remainingPct).toBe(100);
       expect(at7d.weeklyRemainingPct).toBe(100);
@@ -422,11 +422,11 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
         tierExpiresAt: futureExp,
       });
 
-      // pro VN 24h budget = $0.40; spend $0.28 -> $0.12 left (30% remaining)
+      // pro VN 24h budget = $0.28; spend $0.196 -> $0.084 left (30% remaining)
       const ledger = await getUserQuotaLedger({ userId }, "pro", "VN");
-      ledger.windowSpentUsd = 0.28;
-      ledger.weeklySpentUsd = 0.28;
-      ledger.cogsSpentUsd = 0.28;
+      ledger.windowSpentUsd = 0.196;
+      ledger.weeklySpentUsd = 0.196;
+      ledger.cogsSpentUsd = 0.196;
       await saveUserQuotaLedger(ledger);
 
       const quotaRes = await GET(
@@ -465,13 +465,13 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
         tierExpiresAt: futureExp,
       });
 
-      // Reserve a deck ($0.098 of $0.35 -> 72% remaining)
+      // Reserve a deck ($0.098 of $0.25 -> 61% remaining)
       const deckRes = await checkAndReserveDeckQuota({ userId }, "cram_pass", "rb-deck-1", {
         actionKind: "deck",
         region: "VN",
       });
       expect(deckRes.allowed).toBe(true);
-      expect(deckRes.quota.remainingPct).toBe(72);
+      expect(deckRes.quota.remainingPct).toBe(61);
 
       // Rollback deck reservation -> restores 100%
       await rollbackDeckQuotaReservation({
@@ -485,7 +485,7 @@ describe("GET /api/quota & Core Rolling % Credit Quota Behavior", () => {
 
       const afterDeckRb = await getRollingQuotaSnapshot({ userId }, "cram_pass", "VN");
       expect(afterDeckRb.remainingPct).toBe(100);
-      expect(afterDeckRb.windowRemainingUsd).toBe(0.35);
+      expect(afterDeckRb.windowRemainingUsd).toBe(0.25);
 
       // Reserve notes & coach, then roll back both
       const notesRes = await checkAndReserveDeckQuota({ userId }, "cram_pass", "rb-notes-1", {

@@ -1,0 +1,13 @@
+{
+  "id": "P003",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "In a normal week I'm already sharing past papers and study packs in our class Discord for free, so paying $3.99 for a 7-day timer that caps at 5 files doesn't beat what we already have. I'd maybe try the free tier on one slide deck before an exam, not pay upfront.",
+  "objection": "Seven days with a 5-file cap and percentage quotas feels too restrictive for $3.99, and getting two classmates to Venmo me for a 3-seat pack on a tool we haven't tested against our professor's actual exams is a tough sell.",
+  "would_change_my_mind": "Let one purchase cover all the lecture slides for a full course without percentage quota limits and allow my 3-4 person Discord group to join the same quiz pack without buying separate seats.",
+  "price_too_cheap": 1,
+  "price_cheap": 2.5,
+  "price_expensive": 5,
+  "price_too_expensive": 8
+}

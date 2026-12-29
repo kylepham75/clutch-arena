@@ -1,0 +1,13 @@
+{
+  "id": "P013",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I always stretch free tiers and shared Discord study packs first, so in a normal week I'd just use the free 15-question allowance and class notes instead of paying $3.99.",
+  "objection": "I'm worried it will lag, time out, or hit the 15MB file cap and percentage quota when I upload a 100+ slide PDF at midnight before my exam, and $3.99 feels steep when I already share past papers in my class group.",
+  "would_change_my_mind": "Uploading a heavy 100+ slide PDF on the free tier without lag and being completely blocked on exam week with no shared pack available.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 4,
+  "price_too_expensive": 7
+}

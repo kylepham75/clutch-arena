@@ -1,0 +1,13 @@
+{
+  "id": "P009",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already have free ChatGPT Study Mode and NotebookLM open in my browser every day, so I'm not paying $3.99 for a week when I can drop my lecture PDFs into tools I already use for free. I'd maybe poke at the $0 free tier if I were desperate, but I wouldn't pull out my card.",
+  "objection": "Even with a refund guarantee, I still don't trust that it actually preserves my professor's exact formulas and LaTeX without hallucinating like Turbo AI—and paying for a study app feels pointless when free AI already gets me 90% of the way there.",
+  "would_change_my_mind": "Trying the free 1-file test on my gnarliest Corporate Finance slides 48 hours before a midterm and seeing it nail every subscript and notation quirk cleanly—then running out of questions right when I still had 4 more decks to drill.",
+  "price_too_cheap": 0.99,
+  "price_cheap": 1.99,
+  "price_expensive": 3.99,
+  "price_too_expensive": 7.99
+}

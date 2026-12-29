@@ -1,0 +1,13 @@
+{
+  "id": "P019",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "price",
+  "reason": "I can already stretch the free 15-question tier, free Arena joins, and past papers shared in my Zalo and Discord class groups without paying 49,000 VND for just 7 days. For that money, I would rather grab a 20k-50k copy-shop packet of real past exams from my course.",
+  "objection": "Paying 49,000 VND for a 7-day pass feels wasteful when the free tier still lets me test a file and join Arena rooms for free, and someone in my class group chat will usually share notes or past papers anyway.",
+  "would_change_my_mind": "If the 7-day pass was around 25,000 VND or my study group split a cheap multi-seat pack right before a tough final where we had zero past papers.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1,
+  "price_expensive": 1.9,
+  "price_too_expensive": 3
+}

@@ -10,7 +10,11 @@ import {
 import { IngestionError } from "./errors";
 import { parseMultiDocuments } from "./parse-multi-documents";
 import { readMultiUpload } from "./read-multi-upload";
-import { REQUEST_TIMEOUT_MS } from "./limits";
+import {
+  MAX_EXTRACTED_CHARACTERS,
+  MAX_PDF_PAGES,
+  REQUEST_TIMEOUT_MS,
+} from "./limits";
 import { isAllowedOrigin } from "@/lib/utils";
 import { verifyAuthToken } from "@/lib/auth/server-guard";
 import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
@@ -29,11 +33,82 @@ import {
   toClientQuota,
   type ClientQuotaSummary,
 } from "@/lib/rate-limit";
-import type { BillingRegion } from "@/lib/pricing/tiers";
+import { isPaidTier, type BillingRegion } from "@/lib/pricing/tiers";
 import type { GenerationResult } from "@/lib/schemas/ingestion";
 
 export const MULTI_SHARED_CACHE_PIPELINE_VERSION = "v2";
 export const SHARED_CACHE_PIPELINE_VERSION = MULTI_SHARED_CACHE_PIPELINE_VERSION;
+
+export interface NightChunkBudgetResult {
+  ok: boolean;
+  exceedsPages: boolean;
+  exceedsCharacters: boolean;
+  exceedsHaikuCliff: boolean;
+  reason?: "PDF_PAGES_EXCEEDED" | "CHARACTERS_EXCEEDED" | "HAIKU_TOKEN_CLIFF";
+}
+
+/**
+ * Splits an array of files into sequential chunks of size <= Math.max(1, maxFilesPerChunk).
+ */
+export function partitionFilesForNightChunk<T>(
+  files: T[],
+  maxFilesPerChunk = 4,
+): T[][] {
+  if (!files.length) return [];
+  const chunkSize = Number.isFinite(maxFilesPerChunk)
+    ? Math.max(1, Math.floor(maxFilesPerChunk))
+    : 1;
+  const chunks: T[][] = [];
+  for (let i = 0; i < files.length; i += chunkSize) {
+    chunks.push(files.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+/**
+ * Validates a Night chunk's aggregate page, character, and Haiku token cliff budgets.
+ */
+export function validateNightChunkBudget(input: {
+  totalPages: number;
+  totalCharacters: number;
+  estimatedTokens: number;
+}): NightChunkBudgetResult {
+  const exceedsPages = input.totalPages > MAX_PDF_PAGES;
+  const exceedsCharacters = input.totalCharacters > MAX_EXTRACTED_CHARACTERS;
+  const exceedsHaikuCliff = input.estimatedTokens > HAIKU_TOKEN_CLIFF_THRESHOLD;
+  const ok = !exceedsPages && !exceedsCharacters && !exceedsHaikuCliff;
+  const reason = exceedsPages
+    ? "PDF_PAGES_EXCEEDED"
+    : exceedsCharacters
+      ? "CHARACTERS_EXCEEDED"
+      : exceedsHaikuCliff
+        ? "HAIKU_TOKEN_CLIFF"
+        : undefined;
+
+  return {
+    ok,
+    exceedsPages,
+    exceedsCharacters,
+    exceedsHaikuCliff,
+    ...(reason ? { reason } : {}),
+  };
+}
+
+function withNightSubtitle<T extends { subtitle?: string }>(
+  pack: T,
+  nightIndex?: 1 | 2 | 3,
+): T {
+  if (!nightIndex) return pack;
+  const suffix = ` · Night ${nightIndex}`;
+  const existing = typeof pack.subtitle === "string" ? pack.subtitle.trim() : "";
+  if (existing.includes(`Night ${nightIndex}`)) {
+    return pack.subtitle === existing ? pack : { ...pack, subtitle: existing };
+  }
+  return {
+    ...pack,
+    subtitle: existing ? `${existing}${suffix}` : `Night ${nightIndex}`,
+  };
+}
 
 function stripDistractorRationale<T extends Record<string, any>>(q: T): T {
   if (!q || typeof q !== "object") return q;
@@ -181,11 +256,7 @@ export function createMultiIngestionHandler(
       const billingRegion = getAuthoritativeBillingRegion(request);
       reservedBillingRegion = billingRegion;
       const rateLimitKey = auth.authenticated ? `user:${auth.user.id}` : `ip:${clientIp}`;
-      const isPaid =
-        auth.tier === "cram_pass" ||
-        auth.tier === "pro_monthly" ||
-        auth.tier === "pro" ||
-        auth.tier === "tutor";
+      const isPaid = isPaidTier(auth.tier);
 
       const isQuotaTestBypass =
         process.env.NODE_ENV === "test" &&
@@ -198,21 +269,6 @@ export function createMultiIngestionHandler(
       const enforceTier = !(
         process.env.NODE_ENV === "test" && dependencies.verifyAuth === undefined
       );
-
-      if (enforceTier && !isPaid) {
-        return json(
-          {
-            ok: false,
-            requestId,
-            error: {
-              code: "TIER_UPGRADE_REQUIRED",
-              message:
-                "Multi-document synthesis requires Cram Pass or Season Pro. Free and Guest users can upload 1 document at a time.",
-            },
-          },
-          403,
-        );
-      }
 
       const isTestBypass = process.env.NODE_ENV === "test" && dependencies.rateLimiter === undefined;
       if (!isTestBypass) {
@@ -256,6 +312,62 @@ export function createMultiIngestionHandler(
       );
 
       const { files, options } = await readMultiUpload(request, signal);
+
+      if (enforceTier && !isPaid) {
+        if (options.nightIndex === 2 || options.nightIndex === 3) {
+          return json(
+            {
+              ok: false,
+              requestId,
+              error: {
+                code: "NIGHT_PAYWALL_REQUIRED",
+                message:
+                  "Night 1 is free. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3.",
+                nightIndex: options.nightIndex,
+                requiredTier: "cram_pass",
+              },
+            },
+            403,
+          );
+        }
+
+        if (options.nightIndex === 1) {
+          if (files.length > 4) {
+            return json(
+              {
+                ok: false,
+                requestId,
+                error: {
+                  code: "NIGHT_PAYWALL_REQUIRED",
+                  message:
+                    "Night 1 Free is capped at 4 weekly files. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock up to 12 files across Nights 1–3.",
+                  nightIndex: 1,
+                  requiredTier: "cram_pass",
+                },
+              },
+              403,
+            );
+          }
+        } else {
+          return json(
+            {
+              ok: false,
+              requestId,
+              error: {
+                code: "TIER_UPGRADE_REQUIRED",
+                message:
+                  "Multi-document synthesis requires Cram Pass or Season Pro. Free and Guest users can upload 1 document at a time.",
+              },
+            },
+            403,
+          );
+        }
+      }
+
+      const isNight1Free = enforceTier && !isPaid && options.nightIndex === 1;
+      const effectiveQuestionCount = isNight1Free
+        ? Math.min(options.questionCount, 10)
+        : options.questionCount;
 
       if (options.operation === "generate") {
         checkConfiguration();
@@ -410,8 +522,9 @@ export function createMultiIngestionHandler(
         if (
           cachedDeck &&
           (!Array.isArray(cachedDeck.questionPool) ||
-            (options.questionCount > 10 && cachedDeck.questionPool.length < options.questionCount) ||
-            (isPaid && isDegradedCachedDeck(cachedDeck, options.questionCount)))
+            (effectiveQuestionCount > 10 &&
+              cachedDeck.questionPool.length < effectiveQuestionCount) ||
+            (isPaid && isDegradedCachedDeck(cachedDeck, effectiveQuestionCount)))
         ) {
           cachedDeck = null;
           rejectedUnusableCache = true;
@@ -451,8 +564,10 @@ export function createMultiIngestionHandler(
           if (!cachedDeck && quotaResult.cachedDeck) {
             if (
               Array.isArray(quotaResult.cachedDeck.questionPool) &&
-              (options.questionCount <= 10 || quotaResult.cachedDeck.questionPool.length >= options.questionCount) &&
-              (!isPaid || !isDegradedCachedDeck(quotaResult.cachedDeck, options.questionCount))
+              (effectiveQuestionCount <= 10 ||
+                quotaResult.cachedDeck.questionPool.length >= effectiveQuestionCount) &&
+              (!isPaid ||
+                !isDegradedCachedDeck(quotaResult.cachedDeck, effectiveQuestionCount))
             ) {
               cachedDeck = quotaResult.cachedDeck;
             } else if (!quotaResult.reserved && !quotaResult.creditConsumed && !quotaResult.isRegeneration) {
@@ -509,8 +624,9 @@ export function createMultiIngestionHandler(
         if (
           cachedDeck &&
           (!Array.isArray(cachedDeck.questionPool) ||
-            (options.questionCount > 10 && cachedDeck.questionPool.length < options.questionCount) ||
-            (isPaid && isDegradedCachedDeck(cachedDeck, options.questionCount)))
+            (effectiveQuestionCount > 10 &&
+              cachedDeck.questionPool.length < effectiveQuestionCount) ||
+            (isPaid && isDegradedCachedDeck(cachedDeck, effectiveQuestionCount)))
         ) {
           cachedDeck = null;
         }
@@ -522,7 +638,7 @@ export function createMultiIngestionHandler(
         ) {
           let sampledQuestions = sampleQuestionsFromCachedPool(
             cachedDeck.questionPool,
-            options.questionCount,
+            effectiveQuestionCount,
           );
 
           let sanitizedStudyMetadata: Record<string, any> | undefined = cachedDeck.studyMetadata
@@ -573,11 +689,21 @@ export function createMultiIngestionHandler(
             createdAt: cachedDeck.createdAt ?? new Date().toISOString(),
             questions: sampledQuestions,
           };
-          const cachedResult: GenerationResult = {
-            pack: {
+          const nightPack = withNightSubtitle(
+            {
               ...basePack,
               questions: sampledQuestions,
             },
+            options.nightIndex,
+          );
+          if (sanitizedStudyMetadata?.pack && options.nightIndex) {
+            sanitizedStudyMetadata.pack = withNightSubtitle(
+              sanitizedStudyMetadata.pack,
+              options.nightIndex,
+            );
+          }
+          const cachedResult: GenerationResult = {
+            pack: nightPack,
             sourceKind: cachedDeck.studyMetadata?.sourceKind ?? "lecture",
             references: cachedDeck.studyMetadata?.references ?? {},
             warnings: cachedDeck.studyMetadata?.warnings ?? [],
@@ -631,6 +757,7 @@ export function createMultiIngestionHandler(
         compositeDocument,
         {
           ...options,
+          questionCount: effectiveQuestionCount,
           tier: auth.tier,
           ...(useCheaperGenerator ? { degraded: true } : {}),
         },
@@ -718,6 +845,10 @@ export function createMultiIngestionHandler(
         }
       }
 
+      const responseResult = options.nightIndex
+        ? { ...result, pack: withNightSubtitle(result.pack, options.nightIndex) }
+        : result;
+
       return json({
         ok: true,
         requestId,
@@ -727,7 +858,7 @@ export function createMultiIngestionHandler(
         document: compositeDocument,
         documents,
         ...(clientQuota ? { quota: clientQuota } : {}),
-        ...result,
+        ...responseResult,
       });
     } catch (error) {
       Sentry.captureException(error, {

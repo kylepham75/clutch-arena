@@ -1,0 +1,13 @@
+{
+  "id": "P001",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already have free ChatGPT Study Mode and NotebookLM open in my other tab, so I'm not paying $3.99 for seven days when I can paste my lecture PDFs there for free. I'd maybe try the free single-file option out of curiosity, then go right back to my usual free workflow.",
+  "objection": "Paying $3.99 that expires in seven days feels steep compared to free AI tools I already use every day or buying a past-paper packet I can keep.",
+  "would_change_my_mind": "If ChatGPT and NotebookLM kept mangling my professor's exact formulas right before a tough final and the pass cost around $1.50 instead of $3.99.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 2.5,
+  "price_too_expensive": 3.99
+}

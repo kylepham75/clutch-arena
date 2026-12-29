@@ -1,0 +1,13 @@
+{
+  "id": "P008",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "I already keep free ChatGPT Study Mode, NotebookLM, and Gemini open while studying, and my Zalo group shares past-paper links for free, so I wouldn't pay in a normal week. Even with the 3-Seat Squad Pack at around 39.7k VND each, I'd just test the 0đ free tier first rather than rounding up two friends to chip in.",
+  "objection": "NotebookLM and ChatGPT already read my lecture slides and quiz me for free, so paying for a 7-day pass when it isn't even exam crunch week feels unnecessary.",
+  "would_change_my_mind": "If we were 48 hours before a hard Corporate Finance or STEM midterm and ChatGPT kept botching our professor's notation, I'd pitch the 119,000 VND 3-Seat Squad Pack to two classmates on Zalo.",
+  "price_too_cheap": 0.5,
+  "price_cheap": 1.5,
+  "price_expensive": 3.5,
+  "price_too_expensive": 6
+}
