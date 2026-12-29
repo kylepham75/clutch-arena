@@ -1401,7 +1401,7 @@ export function SoloEngine({
                           }}
                         />
                       ) : (
-                        <div className="space-y-6">
+                        <div className="space-y-4">
                           <ExamCramFlow
                             plan={cramPlan}
                             goal={examGoal}
@@ -1423,7 +1423,7 @@ export function SoloEngine({
                           <div
                             ref={uploadSectionRef}
                             id="survival-upload-section"
-                            className="surface rounded-2xl border border-[#e2e5dc] p-5 sm:p-6 shadow-xs"
+                            className="rounded-2xl border border-[#e2e5dc] bg-white p-4 sm:p-5"
                           >
                             <SurvivalNightUpload
                               onPackGenerated={handlePackGenerated}

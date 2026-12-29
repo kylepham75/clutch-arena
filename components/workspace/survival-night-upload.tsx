@@ -10,11 +10,8 @@ import {
   Play,
   X,
   Sparkles,
-  Calendar,
-  BookOpen,
   Loader2,
   Lock,
-  Layers,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/context";
@@ -126,8 +123,8 @@ export function SurvivalNightUpload({
   const [courseId] = useState<string>(
     () => `course-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
-  const [courseTitle, setCourseTitle] = useState("");
-  const [examDateIso, setExamDateIso] = useState("");
+  const [courseTitle] = useState("");
+  const [examDateIso] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dropError, setDropError] = useState<string | null>(null);
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -835,108 +832,28 @@ export function SurvivalNightUpload({
     { index: 3, label: t.cramFlow.night3BucketLabel },
   ];
 
+  const activeNights = nightMetaList.filter(({ index }) => {
+    const bucketFiles = nightBuckets[index - 1];
+    const state = nightStates[index];
+    return Boolean(
+      bucketFiles.length > 0 ||
+        state.note ||
+        state.pack ||
+        state.notesError ||
+        state.quizError ||
+        state.generatingSheet ||
+        state.generatingQuickCheck,
+    );
+  });
+
+  const hasAnyNightActivity = files.length > 0 || activeNights.length > 0;
+
   return (
-    <div className="space-y-4">
-      {/* Header Summary */}
-      <div className="rounded-xl border border-[#e2e5dc] bg-[#fafbf9] p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-[#1c211a] flex items-center gap-2">
-              <Layers size={16} className="text-[#e85d2a]" />
-              <span>{t.cramFlow.unifiedTitle}</span>
-            </h3>
-            <p className="text-xs text-[#5a6452] mt-1 leading-relaxed">
-              {t.cramFlow.unifiedSubtitle}
-            </p>
-          </div>
-          {files.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearFiles}
-              className="text-xs font-semibold text-[#5a6452] hover:text-[#1c211a] underline cursor-pointer"
-            >
-              {t.cramFlow.clearCourseFiles}
-            </button>
-          )}
-        </div>
-
-        {/* Course Title & Exam Date Inputs */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div className="space-y-1">
-            <label
-              htmlFor="survival-course-title"
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#1c211a]"
-            >
-              <BookOpen size={13} className="text-[#5a6452]" />
-              <span>{t.cramFlow.courseTitleLabel}</span>
-            </label>
-            <input
-              id="survival-course-title"
-              type="text"
-              maxLength={120}
-              value={courseTitle}
-              placeholder={t.cramFlow.courseTitlePlaceholder}
-              onChange={(e) => {
-                const nextTitle = e.target.value;
-                setCourseTitle(nextTitle);
-                if (files.length > 0) {
-                  ensureCourseSaved(nextTitle, examDateIso);
-                }
-              }}
-              className="w-full rounded-lg border border-[#e2e5dc] bg-white px-3 py-2 text-xs text-[#1c211a] placeholder:text-[#86907d] focus:border-[#e85d2a] focus:outline-none"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label
-              htmlFor="survival-exam-date"
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#1c211a]"
-            >
-              <Calendar size={13} className="text-[#5a6452]" />
-              <span>{t.cramFlow.examDateInputLabel}</span>
-            </label>
-            <input
-              id="survival-exam-date"
-              type="date"
-              value={examDateIso}
-              onChange={(e) => {
-                const nextDate = e.target.value;
-                setExamDateIso(nextDate);
-                if (files.length > 0) {
-                  ensureCourseSaved(courseTitle, nextDate);
-                }
-              }}
-              className="w-full rounded-lg border border-[#e2e5dc] bg-white px-3 py-2 text-xs text-[#1c211a] focus:border-[#e85d2a] focus:outline-none"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Free Tier 1-File Hint */}
-      {limits.maxFilesPerUpload <= 1 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
-          <span className="flex items-center gap-2">
-            <Lock size={14} className="shrink-0 text-amber-700" />
-            <span>{t.cramFlow.freeTierSingleFileHint}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setPricingReason(t.cramFlow.freeTierSingleFileHint);
-              setPricingOpen(true);
-            }}
-            className="inline-flex items-center gap-1 font-bold text-[#18181b] bg-[#e85d2a] hover:bg-[#d14d1d] px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-          >
-            <Sparkles size={12} />
-            <span>{t.cramFlow.upgradeToMultiFile}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Multi-file Dropzone */}
+    <div className="space-y-3">
+      {/* Hero Dropzone First */}
       <div
         {...getRootProps()}
-        className={`dropzone ${isDragActive ? "dropzone-active" : ""} ${files.length > 0 ? "dropzone-has-file" : ""}`}
+        className={`dropzone focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 ${isDragActive ? "dropzone-active" : ""} ${files.length > 0 ? "dropzone-has-file" : ""}`}
       >
         <input
           {...getInputProps()}
@@ -945,8 +862,8 @@ export function SurvivalNightUpload({
           })}
         />
         <div className="dropzone-content">
-          <div className="dropzone-icon">
-            <UploadCloud size={28} />
+          <div className="dropzone-icon" aria-hidden="true">
+            <UploadCloud size={26} />
           </div>
           <div>
             <strong>
@@ -963,9 +880,47 @@ export function SurvivalNightUpload({
         </div>
       </div>
 
+      {/* Subtle Footer Row: Free-Tier Limit + Clear Files */}
+      {(limits.maxFilesPerUpload <= 1 || files.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#5d6754]">
+          {limits.maxFilesPerUpload <= 1 ? (
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Lock size={12} aria-hidden="true" className="shrink-0 text-[#6e7765]" />
+              <span>{t.cramFlow.freeTierSingleFileHint}</span>
+            </span>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-3 shrink-0">
+            {limits.maxFilesPerUpload <= 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPricingReason(t.cramFlow.freeTierSingleFileHint);
+                  setPricingOpen(true);
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-[#b83d10] hover:text-[#8f2e0a] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
+              >
+                <Sparkles size={12} aria-hidden="true" />
+                <span>{t.cramFlow.upgradeToMultiFile}</span>
+              </button>
+            )}
+            {files.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearFiles}
+                className="font-medium text-[#5d6754] hover:text-[#1c211a] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
+              >
+                {t.cramFlow.clearCourseFiles}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {(dropError || fileRejections.length > 0) && (
-        <div className="upload-error-box" role="alert">
-          <AlertCircle size={16} />
+        <div className="upload-error-box" role="alert" aria-live="polite">
+          <AlertCircle size={16} aria-hidden="true" />
           <span>
             {dropError ||
               formatRejectionError(
@@ -976,269 +931,276 @@ export function SurvivalNightUpload({
         </div>
       )}
 
-      {/* 3-Night Buckets */}
-      <div className="space-y-4">
-        {nightMetaList.map(({ index, label }) => {
-          const bucketFiles = nightBuckets[index - 1];
-          const state = nightStates[index];
-          const isBusy = state.generatingSheet || state.generatingQuickCheck;
-          const fileCountBadge =
-            bucketFiles.length === 1
-              ? t.cramFlow.singleFileCountLabel
-              : formatTemplate(t.cramFlow.filesCountLabel, {
-                  n: bucketFiles.length,
-                });
+      {/* Active Night Buckets (Progressive Disclosure) */}
+      {hasAnyNightActivity && (
+        <div className="space-y-3 pt-1">
+          {activeNights.map(({ index, label }) => {
+            const bucketFiles = nightBuckets[index - 1];
+            const state = nightStates[index];
+            const isBusy = state.generatingSheet || state.generatingQuickCheck;
+            const fileCountBadge =
+              bucketFiles.length === 1
+                ? t.cramFlow.singleFileCountLabel
+                : formatTemplate(t.cramFlow.filesCountLabel, {
+                    n: bucketFiles.length,
+                  });
 
-          return (
-            <section
-              key={index}
-              aria-label={label}
-              className="rounded-xl border border-[#e2e5dc] bg-[#fafbf9] p-4 space-y-3"
-            >
-              {/* Night Header & CTA */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#1c211a] text-[#fafbf9] text-xs font-bold">
-                    {label}
-                  </span>
-                  <span className="text-xs font-medium text-[#5a6452]">
-                    {fileCountBadge}
-                  </span>
-                  {state.note && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-                      <CheckCircle2 size={12} />
-                      <span>{t.cramFlow.sheetReadyBadge}</span>
+            return (
+              <section
+                key={index}
+                aria-label={label}
+                className="rounded-xl border border-[#e2e5dc] bg-[#fafbf9] p-4 space-y-3"
+              >
+                {/* Night Header & CTA */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#1c211a] text-[#fafbf9] text-xs font-bold">
+                      {label}
                     </span>
-                  )}
-                  {state.pack && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-                      <CheckCircle2 size={12} />
-                      <span>
-                        {formatTemplate(t.cramFlow.quickCheckReadyBadge, {
-                          n: state.pack.questions.length,
-                        })}
+                    <span className="text-xs font-medium text-[#5a6452] tabular-nums">
+                      {fileCountBadge}
+                    </span>
+                    {state.note && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+                        <CheckCircle2 size={12} aria-hidden="true" />
+                        <span>{t.cramFlow.sheetReadyBadge}</span>
                       </span>
-                    </span>
-                  )}
-                </div>
-
-                <Button
-                  type="button"
-                  disabled={bucketFiles.length === 0 || isBusy}
-                  onClick={() => handleGenerateNight(index)}
-                  className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs px-3.5 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isBusy ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Zap size={14} />
-                  )}
-                  <span>
-                    {state.note || state.pack
-                      ? t.cramFlow.regenerateNightCta
-                      : t.cramFlow.generateNightCta}
-                  </span>
-                </Button>
-              </div>
-
-              {/* Files in Night Bucket */}
-              {bucketFiles.length === 0 ? (
-                <p className="text-xs text-[#67705f] italic py-1">
-                  {t.cramFlow.emptyBucketHint}
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {bucketFiles.map((file, fileIdx) => {
-                    const ext =
-                      file.name.split(".").pop()?.toUpperCase() || "FILE";
-                    return (
-                      <div
-                        key={`${file.name}-${file.size}-${fileIdx}`}
-                        className="inline-flex items-center gap-2 rounded-lg border border-[#e2e5dc] bg-white px-2.5 py-1.5 text-xs text-[#1c211a]"
-                      >
-                        <span className="px-1.5 py-0.5 rounded bg-[#f3f5ee] text-[10px] font-bold text-[#424c3a]">
-                          {ext}
+                    )}
+                    {state.pack && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold tabular-nums">
+                        <CheckCircle2 size={12} aria-hidden="true" />
+                        <span>
+                          {formatTemplate(t.cramFlow.quickCheckReadyBadge, {
+                            n: state.pack.questions.length,
+                          })}
                         </span>
-                        <span
-                          className="max-w-[180px] truncate font-medium"
-                          title={file.name}
-                        >
-                          {file.name}
-                        </span>
-                        <span className="text-[11px] text-[#67705f]">
-                          {formatBytesLabel(file.size)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFile(file)}
-                          disabled={isBusy}
-                          aria-label={`${t.cramFlow.removeFileAria}: ${file.name}`}
-                          title={t.cramFlow.removeFileAria}
-                          className="text-[#67705f] hover:text-[#1c211a] cursor-pointer disabled:opacity-40"
-                        >
-                          <X size={13} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Live Generation Status */}
-              {isBusy && (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#e2e5dc] bg-white px-3 py-2 text-xs text-[#1c211a]">
-                  {state.generatingSheet && (
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <Loader2
-                        size={13}
-                        className="animate-spin text-[#e85d2a]"
-                      />
-                      <span>{t.cramFlow.statusGeneratingSheet}</span>
-                    </span>
-                  )}
-                  {state.generatingQuickCheck && (
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <Loader2
-                        size={13}
-                        className="animate-spin text-[#e85d2a]"
-                      />
-                      <span>{t.cramFlow.statusGeneratingQuickCheck}</span>
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {/* Partial / Inline Errors */}
-              {state.notesError && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="flex items-start gap-2">
-                    <AlertCircle
-                      size={15}
-                      className="text-amber-700 shrink-0 mt-0.5"
-                    />
-                    <span>
-                      <strong>{t.cramFlow.notesPartialFailurePrefix}</strong>{" "}
-                      {state.notesError}
-                    </span>
+                      </span>
+                    )}
                   </div>
-                  {state.notesNeedsAuth && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() =>
-                        openAuthModal(t.cramFlow.signInForNotesPrompt)
-                      }
-                      className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
-                    >
-                      {t.cramFlow.signInCta}
-                    </Button>
-                  )}
-                  {state.notesNeedsUpgrade && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => {
-                        setPricingReason(state.notesError);
-                        setPricingOpen(true);
-                      }}
-                      className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
-                    >
-                      {t.cramFlow.upgradeToMultiFile}
-                    </Button>
-                  )}
-                </div>
-              )}
 
-              {state.quizError && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="flex items-start gap-2">
-                    <AlertCircle
-                      size={15}
-                      className="text-red-600 shrink-0 mt-0.5"
-                    />
-                    <span>
-                      <strong>{t.cramFlow.quizPartialFailurePrefix}</strong>{" "}
-                      {state.quizError}
-                    </span>
-                  </div>
-                  {state.quizNeedsAuth && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => openAuthModal("guest_limit_reached")}
-                      className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
-                    >
-                      {t.upload.signInFreeCta}
-                    </Button>
-                  )}
-                  {state.quizNeedsUpgrade && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => {
-                        setPricingReason(state.quizError);
-                        setPricingOpen(true);
-                      }}
-                      className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
-                    >
-                      {t.cramFlow.upgradeToMultiFile}
-                    </Button>
-                  )}
-                </div>
-              )}
-
-              {/* Survival Sheet Rendered Immediately */}
-              {state.note && (
-                <div className="pt-2">
-                  <NoteRenderer
-                    note={state.note}
-                    sources={state.sources}
-                    onNoteUpdated={(updated) =>
-                      updateNightState(index, (prev) => ({
-                        ...prev,
-                        note: updated,
-                      }))
-                    }
-                    onReset={() =>
-                      updateNightState(index, (prev) => ({
-                        ...prev,
-                        note: null,
-                        sources: [],
-                      }))
-                    }
-                    canExportPdf={limits.canExportCheatSheet}
-                    onUpgradeClick={() => setPricingOpen(true)}
-                  />
-                </div>
-              )}
-
-              {/* Prominent Start Quick-Check CTA Directly Below Sheet */}
-              {state.pack && (
-                <div className="pt-1">
                   <Button
                     type="button"
-                    onClick={() => onPlayPack(state.pack!)}
-                    className="w-full py-3 bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                    disabled={bucketFiles.length === 0 || isBusy}
+                    onClick={() => handleGenerateNight(index)}
+                    className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs px-3.5 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 transition-colors"
                   >
-                    <Play size={16} fill="currentColor" />
+                    {isBusy ? (
+                      <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+                    ) : (
+                      <Zap size={14} aria-hidden="true" />
+                    )}
                     <span>
-                      {formatTemplate(t.cramFlow.startQuickCheckBtn, {
-                        n: state.pack.questions.length,
-                      })}
+                      {state.note || state.pack
+                        ? t.cramFlow.regenerateNightCta
+                        : t.cramFlow.generateNightCta}
                     </span>
                   </Button>
                 </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
+
+                {/* Files in Night Bucket */}
+                {bucketFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {bucketFiles.map((file, fileIdx) => {
+                      const ext =
+                        file.name.split(".").pop()?.toUpperCase() || "FILE";
+                      return (
+                        <div
+                          key={`${file.name}-${file.size}-${fileIdx}`}
+                          className="inline-flex items-center gap-2 rounded-lg border border-[#e2e5dc] bg-white px-2.5 py-1.5 text-xs text-[#1c211a]"
+                        >
+                          <span className="px-1.5 py-0.5 rounded bg-[#f3f5ee] text-[10px] font-bold text-[#424c3a]">
+                            {ext}
+                          </span>
+                          <span
+                            className="max-w-[180px] truncate font-medium"
+                            title={file.name}
+                          >
+                            {file.name}
+                          </span>
+                          <span className="text-[11px] text-[#67705f] tabular-nums">
+                            {formatBytesLabel(file.size)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFile(file)}
+                            disabled={isBusy}
+                            aria-label={`${t.cramFlow.removeFileAria}: ${file.name}`}
+                            title={t.cramFlow.removeFileAria}
+                            className="text-[#67705f] hover:text-[#1c211a] cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm"
+                          >
+                            <X size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Live Generation Status */}
+                {isBusy && (
+                  <div
+                    aria-live="polite"
+                    className="flex flex-wrap items-center gap-3 rounded-lg border border-[#e2e5dc] bg-white px-3 py-2 text-xs text-[#1c211a]"
+                  >
+                    {state.generatingSheet && (
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Loader2
+                          size={13}
+                          aria-hidden="true"
+                          className="animate-spin text-[#e85d2a]"
+                        />
+                        <span>{t.cramFlow.statusGeneratingSheet}</span>
+                      </span>
+                    )}
+                    {state.generatingQuickCheck && (
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Loader2
+                          size={13}
+                          aria-hidden="true"
+                          className="animate-spin text-[#e85d2a]"
+                        />
+                        <span>{t.cramFlow.statusGeneratingQuickCheck}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Partial / Inline Errors */}
+                {state.notesError && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle
+                        size={15}
+                        aria-hidden="true"
+                        className="text-amber-700 shrink-0 mt-0.5"
+                      />
+                      <span>
+                        <strong>{t.cramFlow.notesPartialFailurePrefix}</strong>{" "}
+                        {state.notesError}
+                      </span>
+                    </div>
+                    {state.notesNeedsAuth && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          openAuthModal(t.cramFlow.signInForNotesPrompt)
+                        }
+                        className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
+                      >
+                        {t.cramFlow.signInCta}
+                      </Button>
+                    )}
+                    {state.notesNeedsUpgrade && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setPricingReason(state.notesError);
+                          setPricingOpen(true);
+                        }}
+                        className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
+                      >
+                        {t.cramFlow.upgradeToMultiFile}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {state.quizError && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle
+                        size={15}
+                        aria-hidden="true"
+                        className="text-red-600 shrink-0 mt-0.5"
+                      />
+                      <span>
+                        <strong>{t.cramFlow.quizPartialFailurePrefix}</strong>{" "}
+                        {state.quizError}
+                      </span>
+                    </div>
+                    {state.quizNeedsAuth && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => openAuthModal("guest_limit_reached")}
+                        className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
+                      >
+                        {t.upload.signInFreeCta}
+                      </Button>
+                    )}
+                    {state.quizNeedsUpgrade && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setPricingReason(state.quizError);
+                          setPricingOpen(true);
+                        }}
+                        className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
+                      >
+                        {t.cramFlow.upgradeToMultiFile}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {/* Survival Sheet Rendered Immediately */}
+                {state.note && (
+                  <div className="pt-2">
+                    <NoteRenderer
+                      note={state.note}
+                      sources={state.sources}
+                      onNoteUpdated={(updated) =>
+                        updateNightState(index, (prev) => ({
+                          ...prev,
+                          note: updated,
+                        }))
+                      }
+                      onReset={() =>
+                        updateNightState(index, (prev) => ({
+                          ...prev,
+                          note: null,
+                          sources: [],
+                        }))
+                      }
+                      canExportPdf={limits.canExportCheatSheet}
+                      onUpgradeClick={() => setPricingOpen(true)}
+                    />
+                  </div>
+                )}
+
+                {/* Prominent Start Quick-Check CTA Directly Below Sheet */}
+                {state.pack && (
+                  <div className="pt-1">
+                    <Button
+                      type="button"
+                      onClick={() => onPlayPack(state.pack!)}
+                      className="w-full py-3 bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 transition-colors"
+                    >
+                      <Play size={16} fill="currentColor" aria-hidden="true" />
+                      <span>
+                        {formatTemplate(t.cramFlow.startQuickCheckBtn, {
+                          n: state.pack.questions.length,
+                        })}
+                      </span>
+                    </Button>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
 
       <PricingModal
         open={pricingOpen}
