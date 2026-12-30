@@ -231,6 +231,53 @@ describe("USD Checkout & Polar/LemonSqueezy Webhook Engine", () => {
       expect(result.amountUsd).toBe(11.99);
       expect(result.checkoutUrl).toContain("https://clutch.lemonsqueezy.com/buy/pro");
     });
+
+    it("posts products array and external_customer_id to Polar production API when configured", async () => {
+      process.env.POLAR_ACCESS_TOKEN = "polar_oat_live_test_token";
+      process.env.POLAR_PRODUCT_ID_CRAM_PASS = "prod_cram_pass_live_123";
+      process.env.POLAR_SANDBOX = "false";
+
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "chk_polar_live_1",
+            url: "https://buy.polar.sh/polar_cl_live_1",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+      const result = await createUsdCheckoutSession({
+        planId: "cram_pass",
+        userId: "user_live_42",
+        userEmail: "student@university.edu",
+        origin: "https://clutcharena.com",
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = fetchSpy.mock.calls[0]!;
+      expect(calledUrl).toBe("https://api.polar.sh/v1/checkouts/");
+      expect((calledInit?.headers as Record<string, string>)?.Authorization).toBe(
+        "Bearer polar_oat_live_test_token",
+      );
+
+      const sentBody = JSON.parse(String(calledInit?.body)) as Record<string, unknown>;
+      expect(sentBody.products).toEqual(["prod_cram_pass_live_123"]);
+      expect(sentBody.product_id).toBeUndefined();
+      expect(sentBody.external_customer_id).toBe("user_live_42");
+      expect(sentBody.customer_email).toBe("student@university.edu");
+      expect(String(sentBody.success_url)).toContain(
+        "/?payment=success&provider=polar&checkoutId=",
+      );
+      expect(sentBody.metadata).toMatchObject({
+        userId: "user_live_42",
+        planId: "cram_pass",
+        amountUsd: 3.99,
+      });
+
+      expect(result.checkoutId).toBe("chk_polar_live_1");
+      expect(result.checkoutUrl).toBe("https://buy.polar.sh/polar_cl_live_1");
+    });
   });
 
   describe("verifyUsdWebhookSignature()", () => {

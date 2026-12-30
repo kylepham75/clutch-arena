@@ -232,9 +232,10 @@ export async function createUsdCheckoutSession(
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            product_id: productId,
+            products: [productId],
             success_url: `${trustedOrigin}/?payment=success&provider=polar&checkoutId=${checkoutId}`,
-            customer_email: input.userEmail,
+            external_customer_id: input.userId,
+            ...(input.userEmail ? { customer_email: input.userEmail } : {}),
             metadata: {
               userId: input.userId,
               planId: input.planId,
@@ -254,6 +255,10 @@ export async function createUsdCheckoutSession(
               checkoutId = data.id;
             }
           }
+        } else {
+          console.warn(
+            `[USD Checkout] Polar API checkout call returned HTTP ${res.status}, falling back to URL config.`,
+          );
         }
       } catch (err) {
         console.warn("[USD Checkout] Polar API checkout call failed, falling back to URL config:", err);
