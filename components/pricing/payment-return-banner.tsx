@@ -103,11 +103,19 @@ export function PaymentReturnBanner() {
   const processedRef = useRef<PaymentReturnParams | null>(null);
   const completedRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);
+      }
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
       }
     };
   }, []);
@@ -237,6 +245,77 @@ export function PaymentReturnBanner() {
         completedRef.current = true;
         setSquadCodes(extractedCodes);
         setPhase("success");
+
+        // Polar webhooks can arrive shortly after redirect; retry tier sync briefly.
+        if (
+          returnParams.provider === "polar" &&
+          refreshedTier === "contender" &&
+          process.env.NODE_ENV !== "test"
+        ) {
+          let attempts = 0;
+          if (pollTimerRef.current) {
+            clearInterval(pollTimerRef.current);
+          }
+          pollTimerRef.current = setInterval(() => {
+            attempts += 1;
+            if (!mountedRef.current) {
+              if (pollTimerRef.current) {
+                clearInterval(pollTimerRef.current);
+                pollTimerRef.current = null;
+              }
+              return;
+            }
+            void (async () => {
+              try {
+                const nextTier = await refreshTier();
+                const shouldStop = nextTier !== "contender" || attempts >= 5;
+                if (shouldStop && pollTimerRef.current) {
+                  clearInterval(pollTimerRef.current);
+                  pollTimerRef.current = null;
+                }
+                if (nextTier !== "contender" && mountedRef.current) {
+                  void refreshQuota();
+                  const mineHeaders: Record<string, string> = {};
+                  if (token) {
+                    mineHeaders.Authorization = `Bearer ${token}`;
+                  }
+                  const mineRes = await fetch("/api/payments/squad/mine", {
+                    method: "GET",
+                    cache: "no-store",
+                    ...(Object.keys(mineHeaders).length > 0 ? { headers: mineHeaders } : {}),
+                  });
+                  if (mineRes.ok && mountedRef.current) {
+                    const mineData = (await mineRes.json().catch(() => null)) as {
+                      ok?: boolean;
+                      purchased?: unknown;
+                    } | null;
+                    if (mineData?.ok && Array.isArray(mineData.purchased)) {
+                      const updatedCodes: SquadCodeDisplayItem[] = [];
+                      for (const item of mineData.purchased) {
+                        if (!item || typeof item !== "object") continue;
+                        const rec = item as { code?: unknown; status?: unknown };
+                        if (typeof rec.code !== "string" || !rec.code.trim()) continue;
+                        if (rec.status === "revoked") continue;
+                        updatedCodes.push({
+                          code: rec.code.trim(),
+                          status: rec.status === "redeemed" ? "redeemed" : "available",
+                        });
+                      }
+                      if (updatedCodes.length > 0 && mountedRef.current) {
+                        setSquadCodes(updatedCodes);
+                      }
+                    }
+                  }
+                }
+              } catch {
+                if (attempts >= 5 && pollTimerRef.current) {
+                  clearInterval(pollTimerRef.current);
+                  pollTimerRef.current = null;
+                }
+              }
+            })();
+          }, 1500);
+        }
       } catch {
         if (cancelled) return;
         completedRef.current = true;

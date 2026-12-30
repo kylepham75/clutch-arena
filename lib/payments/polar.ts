@@ -204,6 +204,8 @@ export async function createUsdCheckoutSession(
 
   // 1. Try Polar API if POLAR_ACCESS_TOKEN is configured
   const polarToken = process.env.POLAR_ACCESS_TOKEN?.trim();
+  let polarApiErrorStatus: number | null = null;
+  let polarApiNetworkFailed = false;
   if (polarToken && provider === "polar") {
     const planKey = input.planId.toUpperCase();
     let productId = process.env[`POLAR_PRODUCT_ID_${planKey}`]?.trim();
@@ -234,6 +236,7 @@ export async function createUsdCheckoutSession(
           body: JSON.stringify({
             products: [productId],
             success_url: `${trustedOrigin}/?payment=success&provider=polar&checkoutId=${checkoutId}`,
+            return_url: `${trustedOrigin}/?payment=cancelled&provider=polar`,
             external_customer_id: input.userId,
             ...(input.userEmail ? { customer_email: input.userEmail } : {}),
             metadata: {
@@ -256,11 +259,13 @@ export async function createUsdCheckoutSession(
             }
           }
         } else {
+          polarApiErrorStatus = res.status;
           console.warn(
             `[USD Checkout] Polar API checkout call returned HTTP ${res.status}, falling back to URL config.`,
           );
         }
       } catch (err) {
+        polarApiNetworkFailed = true;
         console.warn("[USD Checkout] Polar API checkout call failed, falling back to URL config:", err);
       }
     }
@@ -298,6 +303,17 @@ export async function createUsdCheckoutSession(
   }
 
   // 3. Fallback URL for sandbox / test / mock environments
+  if (
+    !checkoutUrl &&
+    (polarApiErrorStatus !== null || polarApiNetworkFailed) &&
+    process.env.NODE_ENV === "production"
+  ) {
+    throw new Error(
+      polarApiErrorStatus !== null
+        ? `Polar checkout API failed with HTTP ${polarApiErrorStatus}`
+        : "Polar checkout API request failed",
+    );
+  }
   if (!checkoutUrl) {
     const isSandbox = process.env.POLAR_SANDBOX === "true";
     const host = isSandbox ? "https://sandbox.polar.sh/checkout" : "https://polar.sh/checkout";

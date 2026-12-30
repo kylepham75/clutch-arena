@@ -269,6 +269,9 @@ describe("USD Checkout & Polar/LemonSqueezy Webhook Engine", () => {
       expect(String(sentBody.success_url)).toContain(
         "/?payment=success&provider=polar&checkoutId=",
       );
+      expect(sentBody.return_url).toBe(
+        `${new URL(String(sentBody.success_url)).origin}/?payment=cancelled&provider=polar`,
+      );
       expect(sentBody.metadata).toMatchObject({
         userId: "user_live_42",
         planId: "cram_pass",
@@ -277,6 +280,37 @@ describe("USD Checkout & Polar/LemonSqueezy Webhook Engine", () => {
 
       expect(result.checkoutId).toBe("chk_polar_live_1");
       expect(result.checkoutUrl).toBe("https://buy.polar.sh/polar_cl_live_1");
+    });
+
+    it("throws in production instead of falling back to mock URL when Polar API returns non-2xx", async () => {
+      process.env.POLAR_ACCESS_TOKEN = "polar_oat_live_test_token";
+      process.env.POLAR_PRODUCT_ID_CRAM_PASS = "prod_cram_pass_live_123";
+      process.env.POLAR_SANDBOX = "false";
+
+      const env = process.env as Record<string, string | undefined>;
+      const prevNodeEnv = env.NODE_ENV;
+      env.NODE_ENV = "production";
+
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+      try {
+        await expect(
+          createUsdCheckoutSession({
+            planId: "cram_pass",
+            userId: "user_live_403",
+            userEmail: "student@university.edu",
+            origin: "https://clutcharena.com",
+          }),
+        ).rejects.toThrow("Polar checkout API failed with HTTP 403");
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        env.NODE_ENV = prevNodeEnv;
+      }
     });
   });
 
