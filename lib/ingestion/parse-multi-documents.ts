@@ -17,10 +17,10 @@ export async function parseMultiDocuments(
     throw new IngestionError("MISSING_FILE", "Upload at least one file.", 400);
   }
 
-  if (files.length > 10) {
+  if (files.length > 12) {
     throw new IngestionError(
       "TOO_MANY_FILES",
-      "You can upload up to 10 files at once.",
+      "You can upload up to 12 files at once.",
       400,
     );
   }

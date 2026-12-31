@@ -432,6 +432,7 @@ export async function POST(request: NextRequest) {
         pipelineVersion: notesPipelineVersion,
         fileSha256,
         actorKey,
+        projection: "notes",
       });
 
       if (cachedFromStore?.clutchNote) {
@@ -461,7 +462,13 @@ export async function POST(request: NextRequest) {
         cachedImageHashes = cachedParsedDoc.imageHashes;
         cachedFormulaInventory = cachedParsedDoc.formulaInventory;
       } else {
-        if (enforceQuota) {
+        if (!isPaidTier(effectiveTier)) {
+          // Unpaid accounts never trigger automatic Vision OCR spend.
+          parsedDeck = await parseSlideDeck(file, {
+            maxAutoOcrBudgetUsd: 0,
+            signal,
+          });
+        } else if (enforceQuota) {
           const preSnapshot = await getRollingQuotaSnapshot(
             userIdentifier,
             effectiveTier,
@@ -794,7 +801,10 @@ export async function POST(request: NextRequest) {
         actorKey,
       };
 
-      const cachedFromStore = await getSharedDeckCache(cacheLookupKey);
+      const cachedFromStore = await getSharedDeckCache({
+        ...cacheLookupKey,
+        projection: "notes",
+      });
       if (cachedFromStore?.clutchNote) {
         try {
           await markGuestTrialUsedForIp(getClientIp(request), billingRegion);

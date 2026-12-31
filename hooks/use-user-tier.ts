@@ -73,7 +73,7 @@ export interface UserTierHook {
   awardReferral: (reason: "arena_4_player" | "pack_imports_3") => void;
   consumeRemixRun: () => boolean;
   refreshTier: () => Promise<UserTier>;
-  refreshQuota: () => Promise<ClientQuotaSummary | null>;
+  refreshQuota: (force?: boolean) => Promise<ClientQuotaSummary | null>;
   updateQuotaFromResponse: (quota: ClientQuotaSummary | null | undefined) => void;
   updateGuestTrialFromResponse: (trial: GuestTrialState | null | undefined) => void;
 }
@@ -382,6 +382,35 @@ export async function verifyAndClampClientTier(
   };
 }
 
+const QUOTA_REFRESH_MIN_INTERVAL_MS = 15_000;
+
+interface SharedQuotaFetchCache {
+  userId: string | null;
+  fetchedAtMs: number;
+  quota: ClientQuotaSummary | null;
+  guestTrial: GuestTrialState | null;
+  inFlight: Promise<ClientQuotaSummary | null> | null;
+  seq: number;
+}
+
+const sharedQuotaCache: SharedQuotaFetchCache = {
+  userId: null,
+  fetchedAtMs: 0,
+  quota: null,
+  guestTrial: null,
+  inFlight: null,
+  seq: 0,
+};
+
+function resetSharedQuotaCache(nextUserId: string | null = null): void {
+  sharedQuotaCache.userId = nextUserId;
+  sharedQuotaCache.fetchedAtMs = 0;
+  sharedQuotaCache.quota = null;
+  sharedQuotaCache.guestTrial = null;
+  sharedQuotaCache.inFlight = null;
+  sharedQuotaCache.seq += 1;
+}
+
 export function useUserTier(): UserTierHook {
   // Default to contender initially to ensure SSR and initial client hydration match identically
   const [tier, setTierState] = useState<UserTier>("contender");
@@ -407,72 +436,137 @@ export function useUserTier(): UserTierHook {
     return cloud.tier;
   }, []);
 
-  const refreshQuota = useCallback(async (): Promise<ClientQuotaSummary | null> => {
+  const refreshQuota = useCallback(async (force = false): Promise<ClientQuotaSummary | null> => {
     if (typeof window === "undefined" || typeof fetch !== "function") {
       return null;
     }
 
+    const now = Date.now();
+    let sessionUserId: string | null = null;
+    let accessToken: string | undefined;
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      try {
+        const { data } = await supabase.auth.getSession();
+        accessToken = data?.session?.access_token;
+        sessionUserId = data?.session?.user?.id ?? null;
+      } catch {
+        // Proceed without bearer token when browser session lookup fails
+      }
+    }
+
+    const userChanged = sharedQuotaCache.userId !== sessionUserId;
+    if (userChanged) {
+      resetSharedQuotaCache(sessionUserId);
+    }
+
+    if (!force && sharedQuotaCache.inFlight) {
+      return sharedQuotaCache.inFlight;
+    }
+
+    if (
+      !force &&
+      sharedQuotaCache.fetchedAtMs > 0 &&
+      now - sharedQuotaCache.fetchedAtMs < QUOTA_REFRESH_MIN_INTERVAL_MS
+    ) {
+      if (isMountedRef.current) {
+        if (sharedQuotaCache.quota) {
+          setQuotaState((prev) =>
+            isSameQuota(prev, sharedQuotaCache.quota!) ? prev : sharedQuotaCache.quota,
+          );
+          setGuestTrial(null);
+        } else if (sharedQuotaCache.guestTrial) {
+          setQuotaState(null);
+          setGuestTrial((prev) =>
+            isSameGuestTrial(prev, sharedQuotaCache.guestTrial)
+              ? prev
+              : sharedQuotaCache.guestTrial,
+          );
+        }
+      }
+      return sharedQuotaCache.quota;
+    }
+
+    const requestSeq = ++sharedQuotaCache.seq;
+    sharedQuotaCache.fetchedAtMs = now;
     if (isMountedRef.current) {
       setIsLoadingQuota(true);
     }
 
-    try {
-      const headers: Record<string, string> = {};
-      const supabase = getSupabaseBrowserClient();
-      if (supabase) {
-        try {
-          const { data } = await supabase.auth.getSession();
-          const accessToken = data?.session?.access_token;
-          if (accessToken) {
-            headers.Authorization = `Bearer ${accessToken}`;
+    const requestPromise = (async (): Promise<ClientQuotaSummary | null> => {
+      try {
+        const headers: Record<string, string> = {};
+        if (accessToken) {
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
+
+        const res = await fetch("/api/quota", {
+          method: "GET",
+          cache: "no-store",
+          ...(Object.keys(headers).length > 0 ? { headers } : {}),
+        });
+
+        if (!res.ok) {
+          if (sharedQuotaCache.seq === requestSeq) {
+            sharedQuotaCache.fetchedAtMs = 0;
           }
-        } catch {
-          // Proceed without bearer token when browser session lookup fails
+          return null;
         }
-      }
 
-      const res = await fetch("/api/quota", {
-        method: "GET",
-        cache: "no-store",
-        ...(Object.keys(headers).length > 0 ? { headers } : {}),
-      });
+        const data = await res.json().catch(() => null);
+        if (!data?.ok) {
+          if (sharedQuotaCache.seq === requestSeq) {
+            sharedQuotaCache.fetchedAtMs = 0;
+          }
+          return null;
+        }
 
-      if (!res.ok) {
-        return null;
-      }
+        // Discard stale responses superseded by a forced/auth-change request.
+        if (sharedQuotaCache.seq !== requestSeq) {
+          return sharedQuotaCache.quota;
+        }
 
-      const data = await res.json().catch(() => null);
-      if (!data?.ok) {
-        return null;
-      }
+        if (!data.authenticated || !isValidClientQuota(data.quota)) {
+          const nextTrial = isValidGuestTrial(data.guestTrial) ? data.guestTrial : null;
+          sharedQuotaCache.quota = null;
+          sharedQuotaCache.guestTrial = nextTrial;
+          if (isMountedRef.current) {
+            setQuotaState(null);
+            setGuestTrial((prev) => (isSameGuestTrial(prev, nextTrial) ? prev : nextTrial));
+          }
+          broadcastQuotaUpdate(null);
+          if (nextTrial) {
+            broadcastGuestTrialUpdate(nextTrial);
+          }
+          return null;
+        }
 
-      if (!data.authenticated || !isValidClientQuota(data.quota)) {
-        const nextTrial = isValidGuestTrial(data.guestTrial) ? data.guestTrial : null;
+        const nextQuota = data.quota;
+        sharedQuotaCache.quota = nextQuota;
+        sharedQuotaCache.guestTrial = null;
         if (isMountedRef.current) {
-          setQuotaState(null);
-          setGuestTrial((prev) => (isSameGuestTrial(prev, nextTrial) ? prev : nextTrial));
+          setQuotaState((prev) => (isSameQuota(prev, nextQuota) ? prev : nextQuota));
+          setGuestTrial(null);
         }
-        broadcastQuotaUpdate(null);
-        if (nextTrial) {
-          broadcastGuestTrialUpdate(nextTrial);
+        broadcastQuotaUpdate(nextQuota);
+        return nextQuota;
+      } catch {
+        if (sharedQuotaCache.seq === requestSeq) {
+          sharedQuotaCache.fetchedAtMs = 0;
         }
         return null;
+      } finally {
+        if (sharedQuotaCache.seq === requestSeq) {
+          sharedQuotaCache.inFlight = null;
+        }
+        if (isMountedRef.current) {
+          setIsLoadingQuota(false);
+        }
       }
+    })();
 
-      const nextQuota = data.quota;
-      if (isMountedRef.current) {
-        setQuotaState((prev) => (isSameQuota(prev, nextQuota) ? prev : nextQuota));
-        setGuestTrial(null);
-      }
-      broadcastQuotaUpdate(nextQuota);
-      return nextQuota;
-    } catch {
-      return null;
-    } finally {
-      if (isMountedRef.current) {
-        setIsLoadingQuota(false);
-      }
-    }
+    sharedQuotaCache.inFlight = requestPromise;
+    return requestPromise;
   }, []);
 
   const updateQuotaFromResponse = useCallback(
@@ -480,6 +574,8 @@ export function useUserTier(): UserTierHook {
       if (!isValidClientQuota(quota)) {
         return;
       }
+      sharedQuotaCache.quota = quota;
+      sharedQuotaCache.fetchedAtMs = Date.now();
       if (isMountedRef.current) {
         setQuotaState((prev) => (isSameQuota(prev, quota) ? prev : quota));
       }
@@ -493,6 +589,8 @@ export function useUserTier(): UserTierHook {
       if (!isValidGuestTrial(trial)) {
         return;
       }
+      sharedQuotaCache.guestTrial = trial;
+      sharedQuotaCache.fetchedAtMs = Date.now();
       if (isMountedRef.current) {
         setGuestTrial((prev) => (isSameGuestTrial(prev, trial) ? prev : trial));
       }
@@ -550,6 +648,7 @@ export function useUserTier(): UserTierHook {
     };
 
     const handleQuotaCleared = () => {
+      resetSharedQuotaCache(null);
       if (!isMountedRef.current) return;
       setQuotaState(null);
     };
@@ -579,9 +678,11 @@ export function useUserTier(): UserTierHook {
         data: { subscription },
       } = supabase.auth.onAuthStateChange(async (event, session) => {
         if (event === "SIGNED_IN" && session?.user) {
+          resetSharedQuotaCache(session.user.id);
           await syncFromCloud();
-          void refreshQuota();
+          void refreshQuota(true);
         } else if (event === "SIGNED_OUT" || !session?.user) {
+          resetSharedQuotaCache(null);
           clearStoredUserTier();
           if (isMountedRef.current) {
             setTierState("contender");
@@ -589,7 +690,7 @@ export function useUserTier(): UserTierHook {
             setQuotaState(null);
           }
           broadcastQuotaUpdate(null);
-          void refreshQuota();
+          void refreshQuota(true);
         }
       });
       authUnsubscribe = () => subscription.unsubscribe();

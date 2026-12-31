@@ -641,6 +641,17 @@ export function computeFileSha256(buffer: ArrayBuffer | Uint8Array | Buffer): st
   return createHash("sha256").update(nodeBuf).digest("hex");
 }
 
+export type SharedDeckProjection = "full" | "quiz" | "notes";
+
+const SHARED_DECK_CACHE_BASE_COLUMNS =
+  "id, content_hash, file_sha256, language, mode, focus_hash, pipeline_version, served_generator_model, served_verifier_model, study_metadata, hit_count, created_at";
+
+const SHARED_DECK_CACHE_SELECT_BY_PROJECTION: Record<SharedDeckProjection, string> = {
+  full: `${SHARED_DECK_CACHE_BASE_COLUMNS}, question_pool, clutch_note`,
+  quiz: `${SHARED_DECK_CACHE_BASE_COLUMNS}, question_pool`,
+  notes: `${SHARED_DECK_CACHE_BASE_COLUMNS}, clutch_note`,
+};
+
 export interface SharedDeckCacheEntry {
   id?: string;
   contentHash: string;
@@ -657,6 +668,9 @@ export interface SharedDeckCacheEntry {
   hitCount: number;
   createdAt?: string;
   updatedAt?: string;
+  /** Internal completeness flags so partial DB projections never poison full/opposite memory lookups. */
+  _hasQuestionPool?: boolean;
+  _hasClutchNote?: boolean;
 }
 
 export interface SharedDeckLookupKey {
@@ -667,6 +681,7 @@ export interface SharedDeckLookupKey {
   pipelineVersion: string;
   fileSha256?: string | null;
   actorKey?: string | null;
+  projection?: SharedDeckProjection;
 }
 
 function cloneCacheValue<T>(value: T): T {
@@ -784,6 +799,10 @@ export async function getSharedDeckCache(
   const lang = key.language || "en";
   const mode = key.mode || "generate";
   const focus = key.focusHash || "";
+  const projection: SharedDeckProjection = key.projection ?? "full";
+  const needQuestionPool = projection === "full" || projection === "quiz";
+  const needClutchNote = projection === "full" || projection === "notes";
+  const selectColumns = SHARED_DECK_CACHE_SELECT_BY_PROJECTION[projection];
   const compositeKey = makeCacheCompositeKey(
     key.contentHash,
     lang,
@@ -792,8 +811,18 @@ export async function getSharedDeckCache(
     key.pipelineVersion,
   );
 
+  const hasRequiredFields = (entry: SharedDeckCacheEntry | undefined): entry is SharedDeckCacheEntry => {
+    if (!entry) return false;
+    if (needQuestionPool && entry._hasQuestionPool === false) return false;
+    if (needClutchNote && entry._hasClutchNote === false) return false;
+    return true;
+  };
+
   // 1. Direct composite lookup in memory (contentHash matched)
-  let cached = key.contentHash ? sharedDeckMemoryStore.get(compositeKey) : undefined;
+  let cached =
+    key.contentHash && hasRequiredFields(sharedDeckMemoryStore.get(compositeKey))
+      ? sharedDeckMemoryStore.get(compositeKey)
+      : undefined;
   let matchedCompositeKey = compositeKey;
 
   // 2a. Fast-path verified lookup by global fileSha256 in memory
@@ -804,7 +833,8 @@ export async function getSharedDeckCache(
         const match = sharedDeckMemoryStore.get(candidateKey);
         if (
           matchesLookupMetadata(match, lang, mode, focus, key.pipelineVersion) &&
-          match.studyMetadata?.fileSha256Verified !== false
+          match.studyMetadata?.fileSha256Verified !== false &&
+          hasRequiredFields(match)
         ) {
           cached = match;
           matchedCompositeKey = candidateKey;
@@ -824,7 +854,8 @@ export async function getSharedDeckCache(
         if (
           matchesLookupMetadata(match, lang, mode, focus, key.pipelineVersion) &&
           typeof match.studyMetadata?.uploadedByUserId === "string" &&
-          resolveActorKey(match.studyMetadata.uploadedByUserId) === resolveActorKey(key.actorKey)
+          resolveActorKey(match.studyMetadata.uploadedByUserId) === resolveActorKey(key.actorKey) &&
+          hasRequiredFields(match)
         ) {
           cached = match;
           matchedCompositeKey = candidateKey;
@@ -863,7 +894,7 @@ export async function getSharedDeckCache(
         let { data } = key.contentHash
           ? await supabase
               .from("shared_deck_cache")
-              .select("*")
+              .select(selectColumns)
               .eq("content_hash", key.contentHash)
               .eq("language", lang)
               .eq("mode", mode)
@@ -875,7 +906,7 @@ export async function getSharedDeckCache(
         if (!data && key.fileSha256) {
           const res = await supabase
             .from("shared_deck_cache")
-            .select("*")
+            .select(selectColumns)
             .eq("file_sha256", key.fileSha256)
             .eq("language", lang)
             .eq("mode", mode)
@@ -884,34 +915,49 @@ export async function getSharedDeckCache(
             .order("updated_at", { ascending: false })
             .limit(1)
             .maybeSingle();
-          if (res.data && res.data.study_metadata?.fileSha256Verified !== false) {
-            data = res.data;
+          const row = res.data as Record<string, any> | null;
+          if (row && row.study_metadata?.fileSha256Verified !== false) {
+            data = row as any;
           }
         }
 
         if (data) {
+          const row = data as Record<string, any>;
+          const existingMem = sharedDeckMemoryStore.get(compositeKey);
           const entry: SharedDeckCacheEntry = {
-            id: data.id,
-            contentHash: data.content_hash,
-            fileSha256: data.file_sha256,
-            language: data.language,
-            mode: data.mode,
-            focusHash: data.focus_hash,
-            pipelineVersion: data.pipeline_version,
-            servedGeneratorModel: data.served_generator_model,
-            servedVerifierModel: data.served_verifier_model,
-            questionPool: Array.isArray(data.question_pool) ? data.question_pool : [],
-            studyMetadata: data.study_metadata ?? {},
-            clutchNote: data.clutch_note ?? null,
-            hitCount: (data.hit_count ?? 0) + 1,
-            createdAt: data.created_at,
+            id: row.id,
+            contentHash: row.content_hash,
+            fileSha256: row.file_sha256,
+            language: row.language,
+            mode: row.mode,
+            focusHash: row.focus_hash,
+            pipelineVersion: row.pipeline_version,
+            servedGeneratorModel: row.served_generator_model,
+            servedVerifierModel: row.served_verifier_model,
+            questionPool: needQuestionPool
+              ? Array.isArray(row.question_pool)
+                ? row.question_pool
+                : []
+              : existingMem?._hasQuestionPool
+                ? existingMem.questionPool
+                : [],
+            studyMetadata: row.study_metadata ?? {},
+            clutchNote: needClutchNote
+              ? (row.clutch_note ?? null)
+              : existingMem?._hasClutchNote
+                ? existingMem.clutchNote
+                : null,
+            hitCount: (row.hit_count ?? 0) + 1,
+            createdAt: row.created_at,
             updatedAt: new Date().toISOString(),
+            _hasQuestionPool: needQuestionPool || Boolean(existingMem?._hasQuestionPool),
+            _hasClutchNote: needClutchNote || Boolean(existingMem?._hasClutchNote),
           };
           setSharedDeckMemoryEntry(compositeKey, cloneCacheValue(entry));
           void supabase
             .from("shared_deck_cache")
             .update({ hit_count: entry.hitCount, updated_at: entry.updatedAt })
-            .eq("id", data.id);
+            .eq("id", row.id);
           return cloneCacheValue(entry);
         }
       }

@@ -87,14 +87,21 @@ describe("multi-document parsing", () => {
     );
   });
 
-  it("rejects more than 10 files", async () => {
+  it("accepts 12 files and rejects more than 12 files", async () => {
     const controller = new AbortController();
-    const files = Array.from(
-      { length: 11 },
+    const twelveFiles = Array.from(
+      { length: 12 },
       (_, i) => new File([studyText], `doc${i}.txt`, { type: "text/plain" }),
     );
-    await expect(parseMultiDocuments(files, controller.signal)).rejects.toThrow(
-      "You can upload up to 10 files at once",
+    const parsedTwelve = await parseMultiDocuments(twelveFiles, controller.signal);
+    expect(parsedTwelve.documents.length).toBe(12);
+
+    const thirteenFiles = Array.from(
+      { length: 13 },
+      (_, i) => new File([studyText], `doc${i}.txt`, { type: "text/plain" }),
+    );
+    await expect(parseMultiDocuments(thirteenFiles, controller.signal)).rejects.toThrow(
+      "You can upload up to 12 files at once",
     );
   });
 
@@ -459,6 +466,7 @@ describe("multi ingestion HTTP handler", () => {
       "guest",
       expect.any(String),
       0.02,
+      undefined,
       "ROW",
     );
   });

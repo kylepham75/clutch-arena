@@ -1,6 +1,8 @@
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_REQUEST_BYTES = MAX_FILE_BYTES + 512 * 1024;
+export const MAX_PRE_EXTRACTED_JSON_BYTES = 1 * 1024 * 1024;
 export const MAX_EXTRACTED_CHARACTERS = 120_000;
 export const MAX_PDF_PAGES = 150;
+export const MAX_MULTI_PDF_PAGES = MAX_PDF_PAGES * 4;
 export const MAX_DOCX_EXPANDED_BYTES = 20 * 1024 * 1024;
 export const REQUEST_TIMEOUT_MS = 240_000;

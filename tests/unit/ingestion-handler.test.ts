@@ -673,6 +673,11 @@ describe("ingestion HTTP handler", () => {
       parseDoc,
       generate,
       checkConfiguration: () => {},
+      verifyAuth: vi.fn().mockResolvedValue({
+        authenticated: true,
+        user: { id: "paid-rescan-user" },
+        tier: "pro",
+      }),
     });
     const response = await handler(
       upload({

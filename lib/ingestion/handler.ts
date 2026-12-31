@@ -10,8 +10,13 @@ import {
 import { IngestionError } from "./errors";
 import { parseDocument } from "./parse-document";
 import { readUpload } from "./read-upload";
+import {
+  buildParsedDocumentFromPreExtracted,
+  isJsonContentType,
+  readBoundedJson,
+} from "./read-pre-extracted";
 import { validateFile } from "./validate-file";
-import { REQUEST_TIMEOUT_MS } from "./limits";
+import { MAX_PRE_EXTRACTED_JSON_BYTES, REQUEST_TIMEOUT_MS } from "./limits";
 import { isAllowedOrigin } from "@/lib/utils";
 import { verifyAuthToken } from "@/lib/auth/server-guard";
 import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
@@ -243,8 +248,29 @@ export function createIngestionHandler(
         REQUEST_TIMEOUT_MS,
       );
 
-      const { file, options } = await readUpload(request, signal);
-      validateFile(file);
+      const isJsonRequest = isJsonContentType(request);
+      const isFileSha256Verified = !isJsonRequest;
+      let file: File | null = null;
+      let preExtractedDocument: ParsedDocument | null = null;
+      let options: Awaited<ReturnType<typeof readUpload>>["options"];
+
+      if (isJsonRequest) {
+        const jsonPayload = await readBoundedJson(
+          request,
+          MAX_PRE_EXTRACTED_JSON_BYTES,
+          signal,
+        );
+        const built = buildParsedDocumentFromPreExtracted(jsonPayload, {
+          isMulti: false,
+        });
+        preExtractedDocument = built.document;
+        options = built.options;
+      } else {
+        const upload = await readUpload(request, signal);
+        file = upload.file;
+        options = upload.options;
+        validateFile(file);
+      }
 
       if (options.operation === "generate") {
         if (!isPaid && options.questionCount > 15) {
@@ -287,123 +313,136 @@ export function createIngestionHandler(
       }
 
       let document: ParsedDocument;
-      let cachedParsedDoc = null;
-      if (
-        (dependencies.parseDoc === undefined || dependencies.getCachedParsedDoc !== undefined) &&
-        (!options.rescanPages || options.rescanPages.length === 0)
-      ) {
-        try {
-          const bytes = Buffer.from(await file.arrayBuffer());
-          const fileSha = computeFileSha256(bytes);
-          cachedParsedDoc = await getCachedParsedDoc(fileSha, rateLimitKey);
-        } catch {
-          // fallback to normal parsing on error
-        }
-      }
-
-      if (cachedParsedDoc) {
-        document = {
-          fileName: file.name || cachedParsedDoc.fileName,
-          format: cachedParsedDoc.format,
-          sources: cachedParsedDoc.sources,
-          pageCount: cachedParsedDoc.pageCount,
-          characterCount: cachedParsedDoc.characterCount,
-          warnings: cachedParsedDoc.warnings || [],
-          fileSha256: cachedParsedDoc.fileSha256,
-          contentHash: cachedParsedDoc.contentHash,
-          ...(cachedParsedDoc.imageHashes ? { imageHashes: cachedParsedDoc.imageHashes } : {}),
-          ...(cachedParsedDoc.dedupedSlideCount
-            ? { dedupedSlideCount: cachedParsedDoc.dedupedSlideCount }
-            : {}),
-        };
+      if (preExtractedDocument) {
+        document = preExtractedDocument;
       } else {
-        let parseDocOptions: Parameters<typeof parseDoc>[2];
-        if (options.operation === "preview") {
-          parseDocOptions = {
-            parsePdfOptions: {
-              maxAutoOcrBudgetUsd: 0,
-              visionTranscriber: async () => null,
-            },
+        const uploadFile = file!;
+        let cachedParsedDoc = null;
+        if (
+          (dependencies.parseDoc === undefined || dependencies.getCachedParsedDoc !== undefined) &&
+          (!options.rescanPages || options.rescanPages.length === 0)
+        ) {
+          try {
+            const bytes = Buffer.from(await uploadFile.arrayBuffer());
+            const fileSha = computeFileSha256(bytes);
+            cachedParsedDoc = await getCachedParsedDoc(fileSha, rateLimitKey);
+          } catch {
+            // fallback to normal parsing on error
+          }
+        }
+
+        if (cachedParsedDoc) {
+          document = {
+            fileName: uploadFile.name || cachedParsedDoc.fileName,
+            format: cachedParsedDoc.format,
+            sources: cachedParsedDoc.sources,
+            pageCount: cachedParsedDoc.pageCount,
+            characterCount: cachedParsedDoc.characterCount,
+            warnings: cachedParsedDoc.warnings || [],
+            fileSha256: cachedParsedDoc.fileSha256,
+            contentHash: cachedParsedDoc.contentHash,
+            ...(cachedParsedDoc.imageHashes ? { imageHashes: cachedParsedDoc.imageHashes } : {}),
+            ...(cachedParsedDoc.dedupedSlideCount
+              ? { dedupedSlideCount: cachedParsedDoc.dedupedSlideCount }
+              : {}),
           };
         } else {
-          parseDocOptions = {
-            rescanPages: options.rescanPages,
-          };
-          if (options.operation === "generate" && !isQuotaTestBypass) {
-            try {
-              const preSnapshot = await getRollingQuotaSnapshot(
-                rateLimitKey,
-                auth.tier,
-                billingRegion,
-              );
-              if (preSnapshot && !preSnapshot.allowVisionOcr) {
-                parseDocOptions = {
-                  ...parseDocOptions,
-                  parsePdfOptions: {
-                    maxAutoOcrBudgetUsd: 0,
-                  },
-                };
-              } else if (
-                preSnapshot?.allowVisionOcr &&
-                dependencies.quotaReservation === undefined &&
-                dependencies.recordCogs === undefined
-              ) {
-                const ocrReserve = await quotaReservation(
+          let parseDocOptions: Parameters<typeof parseDoc>[2];
+          if (options.operation === "preview") {
+            parseDocOptions = {
+              parsePdfOptions: {
+                maxAutoOcrBudgetUsd: 0,
+                visionTranscriber: async () => null,
+              },
+            };
+          } else if (!isPaid) {
+            // Unpaid tiers never trigger automatic Vision OCR spend regardless of nightIndex.
+            parseDocOptions = {
+              rescanPages: options.rescanPages,
+              parsePdfOptions: {
+                maxAutoOcrBudgetUsd: 0,
+              },
+            };
+          } else {
+            parseDocOptions = {
+              rescanPages: options.rescanPages,
+            };
+            if (options.operation === "generate" && !isQuotaTestBypass) {
+              try {
+                const preSnapshot = await getRollingQuotaSnapshot(
                   rateLimitKey,
                   auth.tier,
-                  `ocr:${file.name}:${file.size}`,
-                  {
-                    actionKind: "ocr",
-                    estimatedCostUsd: 0.005,
-                    region: billingRegion,
-                    bypassCache: true,
-                  },
+                  billingRegion,
                 );
-                if (!ocrReserve.allowed) {
+                if (preSnapshot && !preSnapshot.allowVisionOcr) {
                   parseDocOptions = {
                     ...parseDocOptions,
                     parsePdfOptions: {
                       maxAutoOcrBudgetUsd: 0,
                     },
                   };
-                } else if (ocrReserve.reserved) {
-                  ocrReserved = true;
-                  ocrReservedCost = ocrReserve.reservedCostUsd ?? 0.005;
+                } else if (
+                  preSnapshot?.allowVisionOcr &&
+                  dependencies.quotaReservation === undefined &&
+                  dependencies.recordCogs === undefined
+                ) {
+                  const ocrReserve = await quotaReservation(
+                    rateLimitKey,
+                    auth.tier,
+                    `ocr:${uploadFile.name}:${uploadFile.size}`,
+                    {
+                      actionKind: "ocr",
+                      estimatedCostUsd: 0.005,
+                      region: billingRegion,
+                      bypassCache: true,
+                    },
+                  );
+                  if (!ocrReserve.allowed) {
+                    parseDocOptions = {
+                      ...parseDocOptions,
+                      parsePdfOptions: {
+                        maxAutoOcrBudgetUsd: 0,
+                      },
+                    };
+                  } else if (ocrReserve.reserved) {
+                    ocrReserved = true;
+                    ocrReservedCost = ocrReserve.reservedCostUsd ?? 0.005;
+                  }
                 }
+              } catch {
+                // Ignore if rolling quota snapshot cannot be resolved in mocked tests
               }
-            } catch {
-              // Ignore if rolling quota snapshot cannot be resolved in mocked tests
             }
           }
-        }
-        document = await parseDoc(file, signal, parseDocOptions);
+          document = await parseDoc(uploadFile, signal, parseDocOptions);
 
-        if (ocrReserved && !ocrSettled) {
-          const parsedVisionCost = document.pageVisionStatus
-            ? Object.values(document.pageVisionStatus).reduce(
-                (sum, info) => sum + (info.costUsd || 0),
-                0,
-              )
-            : 0;
-          if (parsedVisionCost > 0) {
-            await recordCogs(
-              rateLimitKey,
-              auth.tier,
-              parsedVisionCost,
-              ocrReservedCost,
-              billingRegion,
-            );
-          } else {
-            await rollbackQuota({
-              userId: rateLimitKey,
-              tier: auth.tier,
-              actionKind: "ocr",
-              reservedCostUsd: ocrReservedCost,
-              region: billingRegion,
-            });
+          if (ocrReserved && !ocrSettled) {
+            const parsedVisionCost = document.pageVisionStatus
+              ? Object.values(document.pageVisionStatus).reduce(
+                  (sum, info) => sum + (info.costUsd || 0),
+                  0,
+                )
+              : 0;
+            if (parsedVisionCost > 0) {
+              await recordCogs(
+                rateLimitKey,
+                auth.tier,
+                parsedVisionCost,
+                ocrReservedCost,
+                billingRegion,
+              );
+            } else {
+              await rollbackQuota({
+                userId: rateLimitKey,
+                tier: auth.tier,
+                actionKind: "ocr",
+                reservedCostUsd: ocrReservedCost,
+                region: billingRegion,
+              });
+            }
+            ocrSettled = true;
+            ocrReserved = false;
           }
-          ocrSettled = true;
-          ocrReserved = false;
         }
       }
       if (options.operation === "preview")
@@ -411,18 +450,22 @@ export function createIngestionHandler(
 
       const totalSourceText = document.sources.map((s) => s.text).join("\n");
       const estimatedDocTokens = estimateTokenCount(totalSourceText);
-      if (!isPaid && estimatedDocTokens > HAIKU_TOKEN_CLIFF_THRESHOLD) {
+      if (
+        (!isPaid || isJsonRequest) &&
+        estimatedDocTokens > HAIKU_TOKEN_CLIFF_THRESHOLD
+      ) {
         return json(
           {
             ok: false,
             requestId,
             error: {
-              code: "TIER_UPGRADE_REQUIRED",
-              message:
-                "This document exceeds the free plan limit. Please buy a 7-Day Cram Pass or upgrade to Pro plan to proceed.",
+              code: isPaid ? "TOO_MUCH_TEXT" : "TIER_UPGRADE_REQUIRED",
+              message: isPaid
+                ? "The extracted text exceeds the single-deck token limit. Split it into smaller decks."
+                : "This document exceeds the free plan limit. Please buy a 7-Day Cram Pass or upgrade to Pro plan to proceed.",
             },
           },
-          403,
+          isPaid ? 413 : 403,
         );
       }
 
@@ -448,8 +491,9 @@ export function createIngestionHandler(
           mode: options.mode,
           focusHash,
           pipelineVersion: SHARED_CACHE_PIPELINE_VERSION,
-          fileSha256: document.fileSha256 ?? null,
+          fileSha256: isFileSha256Verified ? (document.fileSha256 ?? null) : null,
           actorKey: rateLimitKey,
+          projection: "quiz" as const,
         };
 
         let cachedDeck = await getDeckCache(cacheLookupKey);
@@ -816,7 +860,8 @@ export function createIngestionHandler(
             sources: document.sources,
             format: document.format,
             characterCount: document.characterCount,
-            fileSha256Verified: true,
+            fileSha256Verified: isFileSha256Verified,
+            uploadedByUserId: rateLimitKey,
             warnings: document.warnings,
             imageHashes: document.imageHashes,
             dedupedSlideCount: document.dedupedSlideCount,

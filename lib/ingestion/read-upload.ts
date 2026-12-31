@@ -87,7 +87,7 @@ export async function readUpload(request: Request, signal: AbortSignal) {
   } catch {
     throw new IngestionError(
       "INVALID_OPTIONS",
-      "Options must be valid JSON: operation preview/generate, mode exact/variants, questionCount 1–30, language en/vi, and focus up to 1,000 characters.",
+      "Options must be valid JSON: operation preview/generate, mode exact/variants, questionCount 1–35, language en/vi, and focus up to 1,000 characters.",
     );
   }
 

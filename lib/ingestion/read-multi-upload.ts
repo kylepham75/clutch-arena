@@ -80,10 +80,10 @@ export async function readMultiUpload(request: Request, signal: AbortSignal) {
     throw new IngestionError("MISSING_FILE", "Upload at least one file.", 400);
   }
 
-  if (files.length > 10) {
+  if (files.length > 12) {
     throw new IngestionError(
       "TOO_MANY_FILES",
-      "You can upload up to 10 files at once.",
+      "You can upload up to 12 files at once.",
       400,
     );
   }
@@ -108,7 +108,7 @@ export async function readMultiUpload(request: Request, signal: AbortSignal) {
   } catch {
     throw new IngestionError(
       "INVALID_OPTIONS",
-      "Options must be valid JSON: operation preview/generate, mode exact/variants, questionCount 1–30, language en/vi, and focus up to 1,000 characters.",
+      "Options must be valid JSON: operation preview/generate, mode exact/variants, questionCount 1–35, language en/vi, and focus up to 1,000 characters.",
       400,
     );
   }

@@ -44,8 +44,24 @@ import type {
 } from "@/lib/schemas/ingestion";
 
 const MAX_COMBINED_NOTES_CHARS = 120_000;
+const MAX_COMBINED_QUIZ_CHARS = 180_000;
 const MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024;
-const MULTIPART_FALLBACK_MAX_BYTES = 4.5 * 1024 * 1024;
+const MULTIPART_FALLBACK_MAX_BYTES = 4.2 * 1024 * 1024;
+
+interface ExtractedNightPayload {
+  fileName: string;
+  format: "pdf" | "pptx" | "mixed";
+  fileCount: number;
+  slideCount: number;
+  notesSources: SourceBlock[];
+  notesCharCount: number;
+  quizSources: SourceBlock[];
+  quizCharCount: number;
+  warnings: string[];
+  fileSha256?: string;
+  allFilesExtracted: boolean;
+  extractionError: string | null;
+}
 
 export interface SurvivalNightUploadProps {
   onPackGenerated: (
@@ -60,6 +76,7 @@ export interface SurvivalNightUploadProps {
 interface NightGenerationState {
   generatingSheet: boolean;
   generatingQuickCheck: boolean;
+  cachedExtracted: ExtractedNightPayload | null;
   note: ClutchNote | PublishedHandout | null;
   sources: SourceBlock[];
   pack: StudyPack | null;
@@ -75,6 +92,7 @@ function createInitialNightState(): NightGenerationState {
   return {
     generatingSheet: false,
     generatingQuickCheck: false,
+    cachedExtracted: null,
     note: null,
     sources: [],
     pack: null,
@@ -84,6 +102,16 @@ function createInitialNightState(): NightGenerationState {
     quizError: null,
     quizNeedsAuth: false,
     quizNeedsUpgrade: false,
+  };
+}
+
+function clearCachedExtractedAcrossNights(
+  prev: Record<NightIndex, NightGenerationState>,
+): Record<NightIndex, NightGenerationState> {
+  return {
+    1: { ...prev[1], cachedExtracted: null },
+    2: { ...prev[2], cachedExtracted: null },
+    3: { ...prev[3], cachedExtracted: null },
   };
 }
 
@@ -196,6 +224,7 @@ export function SurvivalNightUpload({
       }
 
       setDropError(null);
+      setNightStates(clearCachedExtractedAcrossNights);
       setFiles((prev) => {
         const existingKeys = new Set(prev.map((f) => `${f.name}-${f.size}`));
         const fresh = acceptedFiles.filter(
@@ -235,6 +264,7 @@ export function SurvivalNightUpload({
 
   const handleRemoveFile = useCallback((targetFile: File) => {
     setFiles((prev) => prev.filter((f) => f !== targetFile));
+    setNightStates(clearCachedExtractedAcrossNights);
     setDropError(null);
   }, []);
 
@@ -290,12 +320,133 @@ export function SurvivalNightUpload({
     [t.cramFlow, t.notes.errInvalidFileType],
   );
 
+  const extractNightBucketSlides = useCallback(
+    async (
+      bucketFiles: File[],
+      signal: AbortSignal,
+    ): Promise<ExtractedNightPayload | null> => {
+      const slideFiles = bucketFiles.filter((f) =>
+        /\.(pdf|pptx)$/i.test(f.name),
+      );
+      if (slideFiles.length === 0) {
+        return null;
+      }
+
+      const allFilesExtracted = slideFiles.length === bucketFiles.length;
+      const decks: ExtractedSlideDeck[] = [];
+      const formats = new Set<"pdf" | "pptx">();
+
+      try {
+        for (const sf of slideFiles) {
+          signal.throwIfAborted();
+          const deck = await extractSlidesInBrowser(sf, signal);
+          decks.push(deck);
+          formats.add(sf.name.toLowerCase().endsWith(".pptx") ? "pptx" : "pdf");
+        }
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") {
+          throw err;
+        }
+        const friendlyError =
+          err instanceof ClientSlideExtractionError
+            ? mapSlideExtractionError(err)
+            : null;
+        return {
+          fileName: slideFiles
+            .map((f) => f.name)
+            .join(" + ")
+            .slice(0, 120),
+          format: "mixed",
+          fileCount: bucketFiles.length,
+          slideCount: 1,
+          notesSources: [],
+          notesCharCount: 0,
+          quizSources: [],
+          quizCharCount: 0,
+          warnings: [],
+          allFilesExtracted: false,
+          extractionError: friendlyError,
+        };
+      }
+
+      let notesSeq = 0;
+      let notesCharCount = 0;
+      let quizCharCount = 0;
+      let totalSlides = 0;
+      const combinedWarnings: string[] = [];
+      const notesSources: SourceBlock[] = [];
+      const quizSources: SourceBlock[] = [];
+
+      for (let fileIndex = 0; fileIndex < decks.length; fileIndex++) {
+        const deck = decks[fileIndex];
+        const cleanDocName = deck.fileName.replace(/\.[^/.]+$/, "").trim();
+        totalSlides += deck.slideCount;
+        combinedWarnings.push(...deck.warnings);
+
+        for (const src of deck.sources) {
+          notesSeq += 1;
+          const textLen = src.text.length;
+          notesCharCount += textLen;
+          notesSources.push({
+            id: `slide-${notesSeq}`,
+            label: `Slide ${notesSeq}`,
+            text: src.text,
+          });
+
+          const qId =
+            decks.length > 1 ? `doc${fileIndex}_${src.id}` : src.id;
+          const qLabel = (
+            decks.length > 1
+              ? `${cleanDocName} · ${src.label}`
+              : src.label
+          ).slice(0, 80);
+          quizCharCount += qId.length + qLabel.length + textLen;
+          quizSources.push({
+            id: qId,
+            label: qLabel,
+            text: src.text,
+          });
+        }
+      }
+
+      const format: "pdf" | "pptx" | "mixed" =
+        formats.size === 1
+          ? (Array.from(formats)[0] as "pdf" | "pptx")
+          : "mixed";
+
+      return {
+        fileName:
+          slideFiles.length === 1
+            ? slideFiles[0].name
+            : slideFiles
+                .map((f) => f.name)
+                .join(" + ")
+                .slice(0, 120),
+        format,
+        fileCount: bucketFiles.length,
+        slideCount: Math.max(1, totalSlides),
+        notesSources,
+        notesCharCount,
+        quizSources,
+        quizCharCount,
+        warnings: combinedWarnings,
+        ...(slideFiles.length === 1 && decks[0]?.fileSha256
+          ? { fileSha256: decks[0].fileSha256 }
+          : {}),
+        allFilesExtracted,
+        extractionError: null,
+      };
+    },
+    [mapSlideExtractionError],
+  );
+
   const runNotesForNight = useCallback(
     async (
       nightIndex: NightIndex,
       bucketFiles: File[],
       token: string | undefined,
       signal: AbortSignal,
+      preExtracted: ExtractedNightPayload | null,
     ) => {
       if (!user && !token) {
         updateNightState(nightIndex, (prev) => ({
@@ -342,89 +493,45 @@ export function SurvivalNightUpload({
           headers["Authorization"] = `Bearer ${token}`;
         }
 
-        if (slideFiles.length === 1) {
-          const singleFile = slideFiles[0];
-          let extracted: ExtractedSlideDeck | null = null;
-          let useMultipartFallback = false;
-
-          try {
-            extracted = await extractSlidesInBrowser(singleFile, signal);
-          } catch (err: unknown) {
-            if (err instanceof Error && err.name === "AbortError") {
-              return;
-            }
-            if (err instanceof ClientSlideExtractionError) {
-              throw err;
-            }
-            if (singleFile.size <= MULTIPART_FALLBACK_MAX_BYTES) {
-              useMultipartFallback = true;
-            } else {
-              throw new Error("LOCAL_EXTRACTION_FAILED");
-            }
+        if (
+          preExtracted &&
+          preExtracted.notesSources.length > 0 &&
+          !preExtracted.extractionError
+        ) {
+          if (preExtracted.notesCharCount > MAX_COMBINED_NOTES_CHARS) {
+            updateNightState(nightIndex, (prev) => ({
+              ...prev,
+              generatingSheet: false,
+              notesError: t.cramFlow.notesSkippedSizeLimit,
+            }));
+            return;
           }
-
-          if (!useMultipartFallback && extracted) {
-            extractedSources = extracted.sources;
-            headers["Content-Type"] = "application/json";
-            requestBody = JSON.stringify({
-              fileName: extracted.fileName,
-              slideCount: extracted.slideCount,
-              sources: extracted.sources,
-              warnings: extracted.warnings,
-              ...(extracted.fileSha256
-                ? { fileSha256: extracted.fileSha256 }
-                : {}),
-            });
-          } else {
-            const formData = new FormData();
-            formData.append("file", singleFile);
-            requestBody = formData;
-          }
-        } else {
-          const decks: ExtractedSlideDeck[] = [];
-          for (const sf of slideFiles) {
-            const deck = await extractSlidesInBrowser(sf, signal);
-            decks.push(deck);
-          }
-
-          let seq = 0;
-          let totalChars = 0;
-          let totalSlides = 0;
-          const combinedWarnings: string[] = [];
-          const combinedSources: SourceBlock[] = [];
-
-          for (const deck of decks) {
-            totalSlides += deck.slideCount;
-            combinedWarnings.push(...deck.warnings);
-            for (const src of deck.sources) {
-              seq += 1;
-              totalChars += src.text.length;
-              if (totalChars > MAX_COMBINED_NOTES_CHARS) {
-                throw new ClientSlideExtractionError(
-                  "TOO_MUCH_TEXT",
-                  t.cramFlow.unifiedExtractedTooLarge,
-                  true,
-                );
-              }
-              combinedSources.push({
-                id: `slide-${seq}`,
-                label: `Slide ${seq}`,
-                text: src.text,
-              });
-            }
-          }
-
-          extractedSources = combinedSources;
+          extractedSources = preExtracted.notesSources;
           headers["Content-Type"] = "application/json";
           requestBody = JSON.stringify({
-            fileName: slideFiles
-              .map((f) => f.name)
-              .join(" + ")
-              .slice(0, 120),
-            slideCount: Math.max(1, totalSlides),
-            sources: combinedSources,
-            warnings: combinedWarnings,
+            fileName: preExtracted.fileName,
+            slideCount: preExtracted.slideCount,
+            sources: preExtracted.notesSources,
+            warnings: preExtracted.warnings,
+            nightIndex,
+            ...(preExtracted.fileSha256
+              ? { fileSha256: preExtracted.fileSha256 }
+              : {}),
           });
+        } else if (
+          slideFiles.length === 1 &&
+          slideFiles[0].size <= MULTIPART_FALLBACK_MAX_BYTES
+        ) {
+          const formData = new FormData();
+          formData.append("file", slideFiles[0]);
+          formData.append("nightIndex", String(nightIndex));
+          requestBody = formData;
+        } else {
+          throw new ClientSlideExtractionError(
+            "INVALID_FILE",
+            preExtracted?.extractionError || t.cramFlow.unifiedErrorFallback,
+            true,
+          );
         }
 
         const res = await fetch("/api/notes/generate", {
@@ -563,6 +670,7 @@ export function SurvivalNightUpload({
       bucketFiles: File[],
       token: string | undefined,
       signal: AbortSignal,
+      preExtracted: ExtractedNightPayload | null,
     ) => {
       if (!user && guestTrial && guestTrial.remainingDecks <= 0) {
         openAuthModal("guest_limit_reached");
@@ -587,14 +695,6 @@ export function SurvivalNightUpload({
           nightIndex,
         };
 
-        const formData = new FormData();
-        if (bucketFiles.length === 1) {
-          formData.set("file", bucketFiles[0]);
-        } else {
-          bucketFiles.forEach((f) => formData.append("files", f));
-        }
-        formData.set("options", JSON.stringify(options));
-
         const endpoint =
           bucketFiles.length > 1 ? "/api/ingest/multi" : "/api/ingest";
 
@@ -610,10 +710,64 @@ export function SurvivalNightUpload({
           headers["x-test-tier"] = tier;
         }
 
+        const canSendPreExtractedJson = Boolean(
+          preExtracted &&
+            preExtracted.allFilesExtracted &&
+            preExtracted.quizSources.length > 0 &&
+            !preExtracted.extractionError,
+        );
+
+        let requestBody: BodyInit;
+        if (canSendPreExtractedJson && preExtracted) {
+          const maxQuizChars =
+            bucketFiles.length > 1
+              ? MAX_COMBINED_QUIZ_CHARS
+              : MAX_COMBINED_NOTES_CHARS;
+          if (preExtracted.quizCharCount > maxQuizChars) {
+            updateNightState(nightIndex, (prev) => ({
+              ...prev,
+              generatingQuickCheck: false,
+              quizError: t.cramFlow.unifiedPayloadTooLargeError,
+            }));
+            return;
+          }
+          headers["Content-Type"] = "application/json";
+          requestBody = JSON.stringify({
+            fileName: preExtracted.fileName,
+            format: preExtracted.format,
+            fileCount: bucketFiles.length,
+            pageCount: preExtracted.slideCount,
+            sources: preExtracted.quizSources,
+            warnings: preExtracted.warnings.slice(0, 20),
+            ...(bucketFiles.length === 1 && preExtracted.fileSha256
+              ? { fileSha256: preExtracted.fileSha256 }
+              : {}),
+            options,
+          });
+        } else {
+          const totalBytes = bucketFiles.reduce((sum, f) => sum + f.size, 0);
+          if (totalBytes > MULTIPART_FALLBACK_MAX_BYTES) {
+            updateNightState(nightIndex, (prev) => ({
+              ...prev,
+              generatingQuickCheck: false,
+              quizError: t.cramFlow.unifiedPayloadTooLargeError,
+            }));
+            return;
+          }
+          const formData = new FormData();
+          if (bucketFiles.length === 1) {
+            formData.set("file", bucketFiles[0]);
+          } else {
+            bucketFiles.forEach((f) => formData.append("files", f));
+          }
+          formData.set("options", JSON.stringify(options));
+          requestBody = formData;
+        }
+
         const res = await fetch(endpoint, {
           method: "POST",
           headers,
-          body: formData,
+          body: requestBody,
           signal,
         });
 
@@ -782,10 +936,15 @@ export function SurvivalNightUpload({
 
       ensureCourseSaved();
 
+      const slideFiles = rawFiles.filter((f) => /\.(pdf|pptx)$/i.test(f.name));
+      const token = await resolveAccessToken();
+      const canAttemptNotes =
+        slideFiles.length > 0 && Boolean(user || token) && limits.canUseClutchNotes;
+
       updateNightState(nightIndex, (prev) => ({
         ...prev,
-        generatingSheet: true,
-        generatingQuickCheck: true,
+        generatingSheet: canAttemptNotes,
+        generatingQuickCheck: !canAttemptNotes,
         notesError: null,
         notesNeedsAuth: false,
         notesNeedsUpgrade: false,
@@ -809,18 +968,135 @@ export function SurvivalNightUpload({
 
       if (controller.signal.aborted) return;
 
-      const token = await resolveAccessToken();
+      let extracted: ExtractedNightPayload | null = null;
+      try {
+        extracted = await extractNightBucketSlides(
+          optimizedFiles,
+          controller.signal,
+        );
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        extracted = null;
+      }
 
-      await Promise.allSettled([
-        runNotesForNight(nightIndex, optimizedFiles, token, controller.signal),
-        runQuizForNight(nightIndex, optimizedFiles, token, controller.signal),
-      ]);
+      if (controller.signal.aborted) return;
+
+      updateNightState(nightIndex, (prev) => ({
+        ...prev,
+        cachedExtracted: extracted,
+      }));
+
+      // Staged generation: run Survival Sheet first for signed-in slide uploads
+      // so students who only read the sheet never burn Quick-Check tokens.
+      // Anonymous guests and non-slide buckets (.docx/.txt) run Quiz directly.
+      if (canAttemptNotes) {
+        await runNotesForNight(
+          nightIndex,
+          optimizedFiles,
+          token,
+          controller.signal,
+          extracted,
+        );
+      } else {
+        await runQuizForNight(
+          nightIndex,
+          optimizedFiles,
+          token,
+          controller.signal,
+          extracted,
+        );
+      }
     },
     [
       ensureCourseSaved,
+      extractNightBucketSlides,
+      limits.canUseClutchNotes,
       nightBuckets,
       resolveAccessToken,
       runNotesForNight,
+      runQuizForNight,
+      updateNightState,
+      user,
+    ],
+  );
+
+  const handleGenerateQuickCheck = useCallback(
+    async (nightIndex: NightIndex) => {
+      const rawFiles = nightBuckets[nightIndex - 1];
+      if (!rawFiles || rawFiles.length === 0) return;
+
+      abortControllersRef.current[nightIndex]?.abort();
+      const controller = new AbortController();
+      abortControllersRef.current[nightIndex] = controller;
+
+      ensureCourseSaved();
+
+      updateNightState(nightIndex, (prev) => ({
+        ...prev,
+        generatingQuickCheck: true,
+        quizError: null,
+        quizNeedsAuth: false,
+        quizNeedsUpgrade: false,
+      }));
+
+      const token = await resolveAccessToken();
+      let extracted = nightStates[nightIndex].cachedExtracted;
+
+      if (!extracted) {
+        const optimizedFiles: File[] = [];
+        for (const file of rawFiles) {
+          try {
+            const { file: optFile } = await optimizeUploadFileIfNeeded(
+              file,
+              controller.signal,
+            );
+            optimizedFiles.push(optFile);
+          } catch {
+            optimizedFiles.push(file);
+          }
+        }
+        if (controller.signal.aborted) return;
+
+        try {
+          extracted = await extractNightBucketSlides(
+            optimizedFiles,
+            controller.signal,
+          );
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === "AbortError") return;
+          extracted = null;
+        }
+        if (controller.signal.aborted) return;
+
+        updateNightState(nightIndex, (prev) => ({
+          ...prev,
+          cachedExtracted: extracted,
+        }));
+
+        await runQuizForNight(
+          nightIndex,
+          optimizedFiles,
+          token,
+          controller.signal,
+          extracted,
+        );
+        return;
+      }
+
+      await runQuizForNight(
+        nightIndex,
+        rawFiles,
+        token,
+        controller.signal,
+        extracted,
+      );
+    },
+    [
+      ensureCourseSaved,
+      extractNightBucketSlides,
+      nightBuckets,
+      nightStates,
+      resolveAccessToken,
       runQuizForNight,
       updateNightState,
     ],
@@ -1179,8 +1455,8 @@ export function SurvivalNightUpload({
                   </div>
                 )}
 
-                {/* Prominent Start Quick-Check CTA Directly Below Sheet */}
-                {state.pack && (
+                {/* Prominent Start or On-Demand Generate Quick-Check CTA */}
+                {state.pack ? (
                   <div className="pt-1">
                     <Button
                       type="button"
@@ -1195,6 +1471,20 @@ export function SurvivalNightUpload({
                       </span>
                     </Button>
                   </div>
+                ) : (
+                  bucketFiles.length > 0 &&
+                  !isBusy && (
+                    <div className="pt-1">
+                      <Button
+                        type="button"
+                        onClick={() => handleGenerateQuickCheck(index)}
+                        className="w-full py-3 bg-[#1c211a] hover:bg-[#2d352a] text-[#fafbf9] font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 transition-colors"
+                      >
+                        <Zap size={16} aria-hidden="true" />
+                        <span>{t.cramFlow.generateQuickCheckBtn}</span>
+                      </Button>
+                    </div>
+                  )
                 )}
               </section>
             );

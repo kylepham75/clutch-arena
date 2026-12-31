@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { StudyPack } from "./question";
+import {
+  MAX_EXTRACTED_CHARACTERS,
+  MAX_MULTI_PDF_PAGES,
+} from "@/lib/ingestion/limits";
+import { isPrototypePollutionKey, type StudyPack } from "./question";
 
 export const ingestionOptionsSchema = z
   .object({
@@ -16,6 +20,46 @@ export const ingestionOptionsSchema = z
   })
   .strict();
 export type IngestionOptions = z.infer<typeof ingestionOptionsSchema>;
+
+export const sourceBlockSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .refine((id) => !isPrototypePollutionKey(id), {
+        message: "Invalid source block identifier.",
+      }),
+    label: z.string().trim().min(1).max(80),
+    text: z.string().max(Math.floor(MAX_EXTRACTED_CHARACTERS * 1.5)),
+  })
+  .strict();
+
+export const preExtractedIngestionSchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(255),
+    format: z.enum(["pdf", "pptx", "txt", "mixed"]).default("pdf"),
+    fileCount: z.number().int().min(1).max(12).default(1),
+    sources: z.array(sourceBlockSchema).min(1).max(MAX_MULTI_PDF_PAGES),
+    pageCount: z.number().int().min(1).max(MAX_MULTI_PDF_PAGES).nullable().optional(),
+    warnings: z.array(z.string().max(300)).max(20).default([]),
+    fileSha256: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/i)
+      .transform((value) => value.toLowerCase())
+      .optional(),
+    options: ingestionOptionsSchema.default({
+      operation: "generate",
+      mode: "variants",
+      questionCount: 15,
+      language: "en",
+      focus: "",
+    }),
+  })
+  .strict();
+
+export type PreExtractedIngestionPayload = z.infer<typeof preExtractedIngestionSchema>;
 export type SourceBlock = { id: string; label: string; text: string };
 
 export type PageVisionMode = "native" | "equation_crop" | "full_page";

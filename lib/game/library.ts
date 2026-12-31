@@ -232,6 +232,19 @@ export function getStudyItemsByCourse(courseId: string): SavedStudyItem[] {
 }
 
 /**
+ * Strips large transient OCR/vision diagnostic maps before syncing `document`
+ * to Supabase `user_study_packs`, while keeping `sources` and `imageHashes`
+ * so AI Coach, DocumentViewer, and content hashing remain intact.
+ */
+export function compactDocumentForCloudSync(doc: ParsedDocument): ParsedDocument {
+  if (!doc || typeof doc !== "object") {
+    return doc;
+  }
+  const { pageVisionStatus: _pageVisionStatus, ocrEquations: _ocrEquations, ...rest } = doc;
+  return rest;
+}
+
+/**
  * Saves or updates a single study item in Supabase user_study_packs table
  */
 export async function syncStudyItemToCloud(item: SavedStudyItem): Promise<boolean> {
@@ -252,7 +265,7 @@ export async function syncStudyItemToCloud(item: SavedStudyItem): Promise<boolea
       title: item.title,
       question_count: item.questionCount,
       pack: item.pack,
-      document: item.document,
+      document: compactDocumentForCloudSync(item.document),
       updated_at: new Date().toISOString(),
     };
     if (item.courseId !== undefined) payload.course_id = item.courseId;
@@ -268,7 +281,7 @@ export async function syncStudyItemToCloud(item: SavedStudyItem): Promise<boolea
 }
 
 /**
- * Fetches all study packs belonging to the logged-in user from Supabase.
+ * Fetches up to MAX_LIBRARY_ITEMS study packs belonging to the logged-in user from Supabase.
  * Loads only this account's study packs into the active session.
  */
 export async function fetchCloudLibrary(): Promise<SavedStudyItem[]> {
@@ -285,21 +298,35 @@ export async function fetchCloudLibrary(): Promise<SavedStudyItem[]> {
 
     const { data, error } = await supabase
       .from("user_study_packs")
-      .select("id, title, question_count, pack, document, created_at")
-      .order("created_at", { ascending: false });
+      .select("id, title, question_count, pack, document, created_at, course_id, week_number, night_index")
+      .order("created_at", { ascending: false })
+      .limit(MAX_LIBRARY_ITEMS);
 
     if (error || !data) return readLibrary();
 
-    const cloudItems: SavedStudyItem[] = data.map((row) => ({
-      id: row.id,
-      title: row.title,
-      createdAt: row.created_at,
-      questionCount: row.question_count,
-      format: (row.document?.format as any) || "txt",
-      fileName: (row.document?.fileName as string) || `${row.title}.clutch.json`,
-      pack: row.pack,
-      document: row.document,
-    }));
+    const cloudItems: SavedStudyItem[] = data.map((row) => {
+      const nightVal =
+        row.night_index === 1 || row.night_index === 2 || row.night_index === 3
+          ? (row.night_index as 1 | 2 | 3)
+          : undefined;
+      return {
+        id: row.id,
+        title: row.title,
+        createdAt: row.created_at,
+        questionCount: row.question_count,
+        format: (row.document?.format as any) || "txt",
+        fileName: (row.document?.fileName as string) || `${row.title}.clutch.json`,
+        pack: row.pack,
+        document: row.document,
+        ...(typeof row.course_id === "string" && row.course_id.length > 0
+          ? { courseId: row.course_id }
+          : {}),
+        ...(typeof row.week_number === "number" && Number.isFinite(row.week_number)
+          ? { weekNumber: row.week_number }
+          : {}),
+        ...(nightVal ? { nightIndex: nightVal } : {}),
+      };
+    });
 
     // Cache locally for this user session
     localStorage.setItem(KEY, JSON.stringify(cloudItems));
@@ -325,16 +352,22 @@ export async function migrateGuestLibraryToUser(userId: string): Promise<SavedSt
 
     const guestItems = readLibrary();
     if (guestItems.length > 0) {
-      const rows = guestItems.map((item) => ({
-        id: item.id,
-        user_id: userId,
-        title: item.title,
-        question_count: item.questionCount,
-        pack: item.pack,
-        document: item.document,
-        created_at: item.createdAt || new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }));
+      const rows = guestItems.map((item) => {
+        const row: Record<string, unknown> = {
+          id: item.id,
+          user_id: userId,
+          title: item.title,
+          question_count: item.questionCount,
+          pack: item.pack,
+          document: compactDocumentForCloudSync(item.document),
+          created_at: item.createdAt || new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        if (item.courseId !== undefined) row.course_id = item.courseId;
+        if (item.weekNumber !== undefined) row.week_number = item.weekNumber;
+        if (item.nightIndex !== undefined) row.night_index = item.nightIndex;
+        return row;
+      });
 
       await supabase.from("user_study_packs").upsert(rows);
     }
