@@ -12,8 +12,11 @@ import {
   Printer,
   Zap,
   AlertTriangle,
+  ExternalLink,
+  Sparkles,
 } from "lucide-react";
 import type { StudyPack } from "@/lib/schemas/question";
+import type { PublishedHandout } from "@/lib/schemas/notes";
 import {
   LONG_LINK_THRESHOLD,
   buildShareUrl,
@@ -31,24 +34,34 @@ import {
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/context";
+import { useAuth } from "@/lib/auth/context";
 
 export function PackShareDialog({
   open,
   onOpenChange,
   pack,
   missedIds,
+  handoutNights,
+  initialKitSlug,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pack: StudyPack;
   missedIds?: string[];
+  handoutNights?: PublishedHandout[];
+  initialKitSlug?: string;
 }) {
   const { language, t } = useLanguage();
+  const { session } = useAuth();
   const [link, setLink] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const [scope, setScope] = useState<"all" | "missed">("all");
+  const [kitSlug, setKitSlug] = useState<string | null>(initialKitSlug ?? null);
+  const [isCreatingKit, setIsCreatingKit] = useState(false);
+  const [kitError, setKitError] = useState<string | null>(null);
+  const [kitCopied, setKitCopied] = useState(false);
 
   const hasMissed = Boolean(missedIds && missedIds.length > 0);
   const activeIds = scope === "missed" && hasMissed ? missedIds : undefined;
@@ -63,6 +76,9 @@ export function PackShareDialog({
     setCopied(false);
     setCopiedMd(false);
     setScope("all");
+    setKitSlug(initialKitSlug ?? null);
+    setKitError(null);
+    setKitCopied(false);
     encodePackForShare(pack)
       .then((token) => {
         if (!cancelled) setLink(buildShareUrl(window.location.origin, token));
@@ -73,7 +89,73 @@ export function PackShareDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, pack, t.share.linkErrorBuild]);
+  }, [open, pack, initialKitSlug, t.share.linkErrorBuild]);
+
+  const kitUrl =
+    kitSlug && typeof window !== "undefined"
+      ? `${window.location.origin}/kit/${kitSlug}`
+      : kitSlug
+        ? `/kit/${kitSlug}`
+        : null;
+
+  const generateKitLink = async () => {
+    if (isCreatingKit) return;
+    setIsCreatingKit(true);
+    setKitError(null);
+    try {
+      const hasPastExamCalibration = Object.values(pack.metadata || {}).some((m) =>
+        Boolean(m?.isPastExamClone),
+      );
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+      const res = await fetch("/api/kits", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          title: pack.title,
+          language,
+          handoutNights: handoutNights ?? [],
+          studyPack: pack,
+          hasPastExamCalibration,
+        }),
+      });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          setKitError(t.share.kitAuthError);
+        } else if (res.status === 413) {
+          setKitError(t.share.kitPayloadTooLargeError);
+        } else {
+          setKitError(t.share.kitGenericError);
+        }
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { slug?: string } | null;
+      if (data?.slug) {
+        setKitSlug(data.slug);
+      } else {
+        setKitError(t.share.kitGenericError);
+      }
+    } catch {
+      setKitError(t.share.kitGenericError);
+    } finally {
+      setIsCreatingKit(false);
+    }
+  };
+
+  const copyKitLink = async () => {
+    if (!kitUrl) return;
+    const ok = await copyTextWithFallback(kitUrl);
+    if (ok) {
+      setKitCopied(true);
+      setTimeout(() => setKitCopied(false), 2_000);
+    } else {
+      setKitError(t.share.clipboardBlockedLink);
+    }
+  };
 
   const copyLink = async () => {
     if (!link) return;
@@ -107,6 +189,67 @@ export function PackShareDialog({
       description={`${pack.title} · ${count} ${t.share.conceptsSelected}`}
     >
       <div className="share-dialog">
+        <section
+          className="share-section rounded-xl border border-[#fbd5c5] bg-[#fff8f5] p-3.5 space-y-2"
+          data-testid="share-kit-link-section"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="field-label flex items-center gap-1.5 text-[#b83d10]">
+              <Sparkles size={13} aria-hidden="true" />
+              {t.share.kitLinkTitle}
+            </span>
+          </div>
+          <p className="text-xs text-[#5d6754] leading-relaxed">
+            {t.share.kitLinkDesc}
+          </p>
+          {kitUrl ? (
+            <div className="share-link-row">
+              <Link2 size={16} aria-hidden="true" />
+              <input
+                readOnly
+                aria-label={t.share.kitLinkAria}
+                className="text-input share-link-input"
+                value={kitUrl}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <Button size="sm" variant="dark" onClick={copyKitLink}>
+                {kitCopied ? <Check size={14} /> : <Copy size={14} />}
+                {kitCopied ? t.share.copiedBtn : t.share.copyBtn}
+              </Button>
+              <a
+                href={`/kit/${kitSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#dce1d5] bg-white text-xs font-semibold text-[#1c211a] hover:bg-[#f7f8f4] transition-colors"
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+                <span>{t.share.kitOpenBtn}</span>
+              </a>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={generateKitLink}
+                disabled={isCreatingKit}
+                className="bg-[#e85d2a] hover:bg-[#d14f20] text-white font-semibold"
+                data-testid="share-generate-kit-link-btn"
+              >
+                <Link2 size={14} aria-hidden="true" />
+                <span>
+                  {isCreatingKit ? t.share.kitGeneratingBtn : t.share.kitGenerateBtn}
+                </span>
+              </Button>
+            </div>
+          )}
+          {kitError && (
+            <p className="share-warning" role="alert">
+              <AlertTriangle size={14} />
+              {kitError}
+            </p>
+          )}
+        </section>
+
         {hasMissed && (
           <section className="share-section">
             <span className="field-label">{t.share.exportScope}</span>
@@ -222,7 +365,7 @@ export function PackShareDialog({
         </section>
 
         <section className="share-section">
-          <span className="field-label">{t.share.shareLinkLabel}</span>
+          <span className="field-label">{t.share.legacyPackTitle}</span>
           <div className="share-link-row">
             <Link2 size={16} aria-hidden="true" />
             <input

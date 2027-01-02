@@ -123,6 +123,20 @@ function sanitizeInlineLabel(raw: string): string {
   return raw.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 80) || "Slide";
 }
 
+function normalizeSourceBlock(block: SourceBlock): SourceBlock | null {
+  const cleanText = normalizePdfMathSymbols(block.text).trim();
+  if (!cleanText) return null;
+
+  const cleanId = block.id.replace(/[\x00-\x1f\x7f]/g, "").trim();
+  if (!cleanId) return null;
+
+  return {
+    id: cleanId,
+    label: sanitizeInlineLabel(block.label),
+    text: cleanText,
+  };
+}
+
 /**
  * Validates and converts a browser-extracted JSON slide payload into a server
  * `ParsedDocument`, enforcing page caps, character caps (including id/label
@@ -141,6 +155,19 @@ export function buildParsedDocumentFromPreExtracted(
 } {
   const parsedResult = preExtractedIngestionSchema.safeParse(payload);
   if (!parsedResult.success) {
+    const hasPastExamTooManyPages = parsedResult.error.issues.some(
+      (issue) =>
+        issue.code === "too_big" &&
+        issue.path.length === 1 &&
+        issue.path[0] === "pastExamSources",
+    );
+    if (hasPastExamTooManyPages) {
+      throw new IngestionError(
+        "TOO_MANY_PAGES",
+        `Upload at most ${MAX_PDF_PAGES} past exam slides/pages at a time.`,
+        413,
+      );
+    }
     throw new IngestionError(
       "INVALID_PAYLOAD",
       "Pre-extracted slide payload is invalid. Verify source blocks, options, and size limits.",
@@ -174,14 +201,11 @@ export function buildParsedDocumentFromPreExtracted(
   let totalCharsWithOverhead = 0;
 
   for (const block of parsed.sources) {
-    const cleanText = normalizePdfMathSymbols(block.text).trim();
-    if (!cleanText) continue;
+    const normalized = normalizeSourceBlock(block);
+    if (!normalized) continue;
 
-    const cleanId = block.id.replace(/[\x00-\x1f\x7f]/g, "").trim();
-    const cleanLabel = sanitizeInlineLabel(block.label);
-    if (!cleanId) continue;
-
-    totalCharsWithOverhead += cleanId.length + cleanLabel.length + cleanText.length;
+    totalCharsWithOverhead +=
+      normalized.id.length + normalized.label.length + normalized.text.length;
     if (totalCharsWithOverhead > maxChars) {
       throw new IngestionError(
         "TOO_MUCH_TEXT",
@@ -190,11 +214,7 @@ export function buildParsedDocumentFromPreExtracted(
       );
     }
 
-    normalizedSources.push({
-      id: cleanId,
-      label: cleanLabel,
-      text: cleanText,
-    });
+    normalizedSources.push(normalized);
   }
 
   if (totalCharsWithOverhead < 40 || normalizedSources.length === 0) {
@@ -203,6 +223,34 @@ export function buildParsedDocumentFromPreExtracted(
       "The document needs at least 40 characters of readable study material.",
       422,
     );
+  }
+
+  const normalizedPastExamSources: SourceBlock[] = [];
+  if (parsed.pastExamSources) {
+    for (const block of parsed.pastExamSources) {
+      const normalized = normalizeSourceBlock(block);
+      if (!normalized) continue;
+
+      if (normalizedPastExamSources.length >= MAX_PDF_PAGES) {
+        throw new IngestionError(
+          "TOO_MANY_PAGES",
+          `Upload at most ${MAX_PDF_PAGES} past exam slides/pages at a time.`,
+          413,
+        );
+      }
+
+      totalCharsWithOverhead +=
+        normalized.id.length + normalized.label.length + normalized.text.length;
+      if (totalCharsWithOverhead > maxChars) {
+        throw new IngestionError(
+          "TOO_MUCH_TEXT",
+          `The document exceeds ${maxChars.toLocaleString()} characters. Split it by chapter.`,
+          413,
+        );
+      }
+
+      normalizedPastExamSources.push(normalized);
+    }
   }
 
   const warnings = parsed.warnings
@@ -255,6 +303,9 @@ export function buildParsedDocumentFromPreExtracted(
     fileName: sanitizeFileName(parsed.fileName),
     format: parsed.format,
     sources: finalSources,
+    ...(normalizedPastExamSources.length > 0
+      ? { pastExamSources: normalizedPastExamSources }
+      : {}),
     characterCount,
     pageCount,
     warnings: Array.from(new Set(warnings)),

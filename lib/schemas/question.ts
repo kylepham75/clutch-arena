@@ -58,6 +58,8 @@ export type QuestionMetadata = {
   citation: string;
   rule: string;
   distractorRationale?: string;
+  isPastExamClone?: boolean;
+  sourceExamPattern?: string;
 };
 export type StudyPack = {
   id: string;
@@ -75,6 +77,8 @@ export const questionMetadataSchema = z.object({
   citation: z.string().max(5000).default(""),
   rule: z.string().max(5000).default(""),
   distractorRationale: z.string().max(5000).optional(),
+  isPastExamClone: z.boolean().optional(),
+  sourceExamPattern: z.string().max(500).optional(),
 });
 
 export const MAX_PACK_METADATA_KEYS = MAX_PACK_QUESTIONS * 2;

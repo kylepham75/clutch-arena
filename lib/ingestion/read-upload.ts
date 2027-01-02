@@ -57,10 +57,14 @@ export async function readUpload(request: Request, signal: AbortSignal) {
       "The upload could not be read. Send a valid multipart form.",
     );
   }
-  if ([...form.keys()].some((key) => key !== "file" && key !== "options"))
+  if (
+    [...form.keys()].some(
+      (key) => key !== "file" && key !== "options" && key !== "examStylePreset",
+    )
+  )
     throw new IngestionError(
       "INVALID_FORM",
-      "Only file and options fields are supported.",
+      "Only file, options, and examStylePreset fields are supported.",
     );
   const files = form.getAll("file");
   if (files.length !== 1 || !(files[0] instanceof File))
@@ -79,10 +83,20 @@ export async function readUpload(request: Request, signal: AbortSignal) {
       "INVALID_OPTIONS",
       "Provide one options field containing a JSON object.",
     );
+  const examStylePresetField = form.get("examStylePreset");
+  const examStylePresetValue =
+    typeof examStylePresetField === "string" && examStylePresetField.trim().length > 0
+      ? examStylePresetField.trim()
+      : undefined;
   let options;
   try {
+    const rawOptions = optionFields.length
+      ? JSON.parse(optionFields[0] as string)
+      : {};
     options = ingestionOptionsSchema.parse(
-      optionFields.length ? JSON.parse(optionFields[0] as string) : {},
+      examStylePresetValue !== undefined && rawOptions?.examStylePreset === undefined
+        ? { ...rawOptions, examStylePreset: examStylePresetValue }
+        : rawOptions,
     );
   } catch {
     throw new IngestionError(

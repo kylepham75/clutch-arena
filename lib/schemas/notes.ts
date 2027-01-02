@@ -12,6 +12,15 @@ export const noteFormulaVariableSchema = z.object({
 export const formulaOriginSchema = z.enum(["omml", "text", "ocr", "llm"]);
 export type FormulaOrigin = z.infer<typeof formulaOriginSchema>;
 
+export const examYieldTierSchema = z.enum(["high", "medium", "standard"]);
+export type ExamYieldTier = z.infer<typeof examYieldTierSchema>;
+
+const examYieldCalibrationFields = {
+  pastExamHitCount: z.number().int().min(0).max(50).optional(),
+  examYieldTier: examYieldTierSchema.optional(),
+  examTrapNote: z.string().max(300).optional(),
+};
+
 export const formulaLedgerEntrySchema = z.object({
   id: z.string().regex(/^F\d+$/).describe("Formula Ledger ID e.g. F1, F2"),
   slide: z.number().int().positive().describe("1-based slide number"),
@@ -23,6 +32,7 @@ export const formulaLedgerEntrySchema = z.object({
   variables: z.array(noteFormulaVariableSchema).default([]).describe("Variables defined with this formula"),
   evidence: z.string().optional().describe("Verbatim slide quote or context line"),
   isExerciseOnly: z.boolean().optional().describe("True if formula appeared solely within an exercise"),
+  ...examYieldCalibrationFields,
 });
 export type FormulaLedgerEntry = z.infer<typeof formulaLedgerEntrySchema>;
 
@@ -56,6 +66,7 @@ export const groundedBulletSchema = z.object({
   status: verificationStatusSchema.optional().describe("Verification status of this bullet"),
   verdict: claimVerdictValueSchema.optional().describe("LLM or deterministic verifier verdict"),
   reviewReason: z.string().optional().describe("Explanation when flagged as needs_review or contradicted"),
+  ...examYieldCalibrationFields,
 });
 export type GroundedBullet = z.infer<typeof groundedBulletSchema>;
 
@@ -105,6 +116,7 @@ export const noteFormulaSchema = z.object({
     .boolean()
     .optional()
     .describe("Whether numeric equivalence check against source/parent passed"),
+  ...examYieldCalibrationFields,
 });
 
 export const noteSubSectionSchema = z.object({
@@ -149,6 +161,7 @@ export const keyTakeawaysItemSchema = z.object({
   status: verificationStatusSchema.optional().describe("Verification status of this takeaway"),
   verdict: claimVerdictValueSchema.optional().describe("LLM or deterministic verifier verdict"),
   reviewReason: z.string().optional().describe("Explanation when flagged as needs_review or contradicted"),
+  ...examYieldCalibrationFields,
 });
 
 export const keyTakeawaysSchema = z.object({

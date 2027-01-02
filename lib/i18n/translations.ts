@@ -229,6 +229,9 @@ export interface TranslationDict {
     switchToUntimed: string;
     survivalWorkspaceTitle: string;
     survivalWorkspaceDesc: string;
+    explainMathStepsBtn: string;
+    pastExamCloneBadge: string;
+    conceptReviewFallback: string;
   };
   upload: {
     title: string;
@@ -628,6 +631,16 @@ export interface TranslationDict {
     zeroCostTitle: string;
     zeroCostDesc: string;
     earnPassNote: string;
+    kitLinkTitle: string;
+    kitLinkDesc: string;
+    kitGenerateBtn: string;
+    kitGeneratingBtn: string;
+    kitLinkAria: string;
+    kitOpenBtn: string;
+    kitAuthError: string;
+    kitPayloadTooLargeError: string;
+    kitGenericError: string;
+    legacyPackTitle: string;
   };
   notes: {
     badge: string;
@@ -687,6 +700,9 @@ export interface TranslationDict {
     needsReviewBadge: string;
     contradictedBadge: string;
     reviewNotePrefix: string;
+    pastExamHitBadge: string;
+    highYieldBadge: string;
+    examTrapPrefix: string;
     whereVariables: string;
     whereLabel: string;
     slideWord: string;
@@ -1150,6 +1166,135 @@ export interface TranslationDict {
     unifiedExtractedTooLarge: string;
     filesCountLabel: string;
     singleFileCountLabel: string;
+    lectureSlidesSlotLabel: string;
+    pastExamToggleLabel: string;
+    pastExamDropzoneTitle: string;
+    pastExamDropzoneHint: string;
+    pastExamExtracting: string;
+    pastExamExtractedReady: string;
+    pastExamClearBtn: string;
+    pastExamMaxFilesError: string;
+    pastExamInvalidTypeError: string;
+    pastExamTooManyPagesError: string;
+    examStylePresetLabel: string;
+    presetBalancedMixed: string;
+    presetCalculationHeavy: string;
+    presetConceptualTraps: string;
+    upgradePlanCta: string;
+  };
+  kit: {
+    featuredBadge: string;
+    pastExamCalibratedBadge: string;
+    formulasCount: string;
+    questionsCount: string;
+    attemptsCount: string;
+    freeBannerTitle: string;
+    freeBannerDesc: string;
+    tabSheets: string;
+    tabDrill: string;
+    nightTabLabel: string;
+    noSheetsTitle: string;
+    noSheetsDesc: string;
+    drillStartTitle: string;
+    drillStartDesc: string;
+    drillStartBtn: string;
+    drillQuestionOf: string;
+    drillScoreLabel: string;
+    drillCorrect: string;
+    drillIncorrect: string;
+    drillNextBtn: string;
+    drillFinishBtn: string;
+    drillRestartBtn: string;
+    drillEmpty: string;
+    percentileBanner: string;
+    referralCardTitle: string;
+    referralCardDesc: string;
+    referralUnlockedDesc: string;
+    referralProgressLabel: string;
+    referralUnlockedBadge: string;
+    referralCopyLinkBtn: string;
+    referralCopiedBtn: string;
+    referralCopyError: string;
+    referralLinkAria: string;
+    exportQrPdfBtn: string;
+    exportQrPdfLockedBtn: string;
+    exportCleanPdfBtn: string;
+    exportCleanPdfProTag: string;
+    qrPdfFooterLabel: string;
+    activeAiActionsTitle: string;
+    activeAiActionsDesc: string;
+    remixBtn: string;
+    explainStepsBtn: string;
+    closeCoachBtn: string;
+    uploadOwnCta: string;
+    submittingAttempt: string;
+    attemptError: string;
+    courseCodeLabel: string;
+    schoolLabel: string;
+    optionLabel: string;
+    coachContextPrefix: string;
+    explanationLabel: string;
+    citationLabel: string;
+    sampleStripEyebrow: string;
+    sampleStripTitle: string;
+    sampleStripSubtitle: string;
+    sampleChipFormulas: string;
+    sampleChipQuestions: string;
+    sampleChipZeroUpload: string;
+    sampleChipCalibrated: string;
+  };
+  vault: {
+    metaTitle: string;
+    metaDescription: string;
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    searchLabel: string;
+    searchPlaceholder: string;
+    universityLabel: string;
+    allUniversities: string;
+    languageLabel: string;
+    allLanguages: string;
+    languageEn: string;
+    languageVi: string;
+    calibratedToggle: string;
+    resultsCount: string;
+    emptyTitle: string;
+    emptyHint: string;
+    clearFilters: string;
+    formulasChip: string;
+    questionsChip: string;
+    attemptsChip: string;
+    nightsChip: string;
+    calibratedBadge: string;
+    viewCourse: string;
+    launchKit: string;
+    freeBadge: string;
+    breadcrumbLabel: string;
+    breadcrumbHome: string;
+    breadcrumbVault: string;
+    courseEyebrow: string;
+    landingTitle: string;
+    landingDescription: string;
+    statFormulas: string;
+    statQuestions: string;
+    statNights: string;
+    statAttempts: string;
+    formulaPreviewTitle: string;
+    formulaPreviewSubtitle: string;
+    syllabusTitle: string;
+    syllabusSubtitle: string;
+    nightLabel: string;
+    sectionsCount: string;
+    launchTitle: string;
+    launchSubtitle: string;
+    launchCta: string;
+    freeReadingBadge: string;
+    activeAiCue: string;
+    alternatesTitle: string;
+    alternatesSubtitle: string;
+    notFoundTitle: string;
+    quizName: string;
   };
 }
 
@@ -1383,6 +1528,9 @@ export const translations: Record<Language, TranslationDict> = {
       switchToUntimed: "Back to untimed quick-check",
       survivalWorkspaceTitle: "3-Night Survival Sheet + Quick-Check",
       survivalWorkspaceDesc: "Upload slides once to get a 1-page Survival Sheet per night with a 10–15Q quick-check right below it.",
+      explainMathStepsBtn: "Explain Math Steps",
+      pastExamCloneBadge: "Past-Exam Clone",
+      conceptReviewFallback: "Concept Review",
     },
     upload: {
       title: "Upload Documents",
@@ -1782,6 +1930,16 @@ export const translations: Record<Language, TranslationDict> = {
       zeroCostTitle: "$0 AI Token Cost · Zero-CAC Distribution",
       zeroCostDesc: "Importing and playing this shared link uses $0 in LLM tokens because all questions and citations are pre-computed inside the token. Free users can import and study in Classic mode forever!",
       earnPassNote: "🎁 Earn-Your-Pass: When 3 classmates import your pack link, you automatically unlock 3 free Concept Remix runs!",
+      kitLinkTitle: "Short Course Kit Link (/kit/)",
+      kitLinkDesc: "Share a clean short URL with Survival Sheets, Base Quick-Check, and classmate percentile ranking.",
+      kitGenerateBtn: "Generate Short /kit/ Link",
+      kitGeneratingBtn: "Creating short link...",
+      kitLinkAria: "Short course kit link",
+      kitOpenBtn: "Open Kit",
+      kitAuthError: "Sign in to publish a short /kit/ link, or use the offline #pack= link below.",
+      kitPayloadTooLargeError: "This deck exceeds the 512 KB limit for short links. Use JSON export or #pack= below.",
+      kitGenericError: "Could not create short link right now. Use the #pack= link below.",
+      legacyPackTitle: "Offline #pack= Link (Fallback)",
     },
     notes: {
       badge: "Clutch Notes AI",
@@ -1841,6 +1999,9 @@ export const translations: Record<Language, TranslationDict> = {
       needsReviewBadge: "Needs review",
       contradictedBadge: "Contradicted",
       reviewNotePrefix: "Review note:",
+      pastExamHitBadge: "Past-Exam Hit · {n}×",
+      highYieldBadge: "High-Yield",
+      examTrapPrefix: "Exam Trap:",
       whereVariables: "Where:",
       whereLabel: "Where:",
       slideWord: "Slide",
@@ -2305,6 +2466,140 @@ export const translations: Record<Language, TranslationDict> = {
       unifiedExtractedTooLarge: "Combined slides exceed the 120,000-character limit for one Survival Sheet.",
       filesCountLabel: "{n} files",
       singleFileCountLabel: "1 file",
+      lectureSlidesSlotLabel: "Lecture Slides",
+      pastExamToggleLabel: "Past Exams / Problem Sets (Optional)",
+      pastExamDropzoneTitle: "Drop up to 3 past exams or problem sets",
+      pastExamDropzoneHint: "PDF or PPTX · Up to 3 files (25 MB per file) · Calibrates exam traps & high-yield formulas",
+      pastExamExtracting: "Extracting past-exam patterns…",
+      pastExamExtractedReady: "{n} past-exam pages calibrated",
+      pastExamClearBtn: "Clear past exams",
+      pastExamMaxFilesError: "Upload at most 3 past-exam or problem-set files.",
+      pastExamInvalidTypeError: "Past exams must be .pdf or .pptx files.",
+      pastExamTooManyPagesError: "Past-exam files exceed the 150-page limit. Upload fewer pages.",
+      examStylePresetLabel: "Exam-Style Presets",
+      presetBalancedMixed: "Balanced Mixed",
+      presetCalculationHeavy: "Calculation-Heavy",
+      presetConceptualTraps: "Conceptual Traps",
+      upgradePlanCta: "Upgrade Plan",
+    },
+    kit: {
+      featuredBadge: "Featured Sample Kit",
+      pastExamCalibratedBadge: "Past-Exam Calibrated",
+      formulasCount: "{count} verified formulas",
+      questionsCount: "{count} questions",
+      attemptsCount: "{count} student attempts",
+      freeBannerTitle: "100% Free Course Survival Kit",
+      freeBannerDesc: "Read all Survival Sheets and take the Base Quick-Check drill at $0 AI cost.",
+      tabSheets: "Survival Sheets",
+      tabDrill: "Base Quick-Check Drill",
+      nightTabLabel: "Night {n}",
+      noSheetsTitle: "No Survival Sheets in this kit yet",
+      noSheetsDesc: "Practice the Base Quick-Check drill below or upload your professor's slides to generate sheets.",
+      drillStartTitle: "Base Quick-Check Drill",
+      drillStartDesc: "Test your recall on {count} core questions with instant step-by-step explanations.",
+      drillStartBtn: "Start Quick-Check Drill",
+      drillQuestionOf: "Question {current} of {total}",
+      drillScoreLabel: "Score: {correct}/{answered}",
+      drillCorrect: "Correct!",
+      drillIncorrect: "Not quite",
+      drillNextBtn: "Next Question",
+      drillFinishBtn: "Finish & See Percentile",
+      drillRestartBtn: "Retake Drill",
+      drillEmpty: "No drill questions available in this kit.",
+      percentileBanner: "Top {topPercent}% of {attemptCount} classmates on this kit",
+      referralCardTitle: "Unlock Free QR-Watermarked PDF",
+      referralCardDesc: "Share this kit with 2 classmates who complete the Base Quick-Check drill to unlock free PDF export.",
+      referralUnlockedDesc: "Unlocked! 2+ classmates completed the drill via your link. Export your QR PDF anytime.",
+      referralProgressLabel: "{count}/{target} classmates completed",
+      referralUnlockedBadge: "Unlocked",
+      referralCopyLinkBtn: "Copy Share Link",
+      referralCopiedBtn: "Link Copied!",
+      referralCopyError: "Could not copy automatically — select the link below.",
+      referralLinkAria: "Classmate referral share link",
+      exportQrPdfBtn: "Export Free QR PDF",
+      exportQrPdfLockedBtn: "Export Free QR PDF ({count}/{target})",
+      exportCleanPdfBtn: "Export Clean PDF",
+      exportCleanPdfProTag: "PRO",
+      qrPdfFooterLabel: "Free interactive drills & fresh exam numbers",
+      activeAiActionsTitle: "Upgrade & Active AI Tools",
+      activeAiActionsDesc: "Static sheets and base drills cost $0. Metered AI features run inside your rolling quota or Pass.",
+      remixBtn: "Remix Exam Numbers",
+      explainStepsBtn: "Explain Math Steps",
+      closeCoachBtn: "Close AI Coach",
+      uploadOwnCta: "Upload My Professor's Slides",
+      submittingAttempt: "Saving your percentile rank...",
+      attemptError: "Could not save attempt right now, showing local summary.",
+      courseCodeLabel: "Course",
+      schoolLabel: "School",
+      optionLabel: "Option",
+      coachContextPrefix: "Explain step-by-step how to solve this question and why the correct answer works:",
+      explanationLabel: "Explanation",
+      citationLabel: "Source",
+      sampleStripEyebrow: "Zero-Upload Sample Kits",
+      sampleStripTitle: "Try a 1-Tap Course Survival Kit",
+      sampleStripSubtitle: "Instant Survival Sheets & Quick-Check drills calibrated for core university exams.",
+      sampleChipFormulas: "{count} formulas",
+      sampleChipQuestions: "{count} Qs",
+      sampleChipZeroUpload: "Free 1-Tap",
+      sampleChipCalibrated: "Exam-Calibrated",
+    },
+    vault: {
+      metaTitle: "Course Vault — Free Exam Survival Kits by University & Course | Clutch Arena",
+      metaDescription:
+        "Browse the public Clutch Arena Vault: verified formula sheets and exam-style quick-check drills for university courses. 100% free static reading, one tap to launch.",
+      eyebrow: "Public Course Vault",
+      title: "Find your course survival kit",
+      subtitle:
+        "Community-verified formula sheets and quick-check drills, organized by university and course. Read for free, launch in one tap.",
+      searchLabel: "Search the vault",
+      searchPlaceholder: "Search by course, university, or topic",
+      universityLabel: "University",
+      allUniversities: "All universities",
+      languageLabel: "Language",
+      allLanguages: "All languages",
+      languageEn: "English",
+      languageVi: "Vietnamese",
+      calibratedToggle: "Past-Exam Calibrated",
+      resultsCount: "{count} kits",
+      emptyTitle: "No kits match your filters",
+      emptyHint: "Try a different course code, topic, or clear the filters.",
+      clearFilters: "Clear filters",
+      formulasChip: "{count} verified formulas",
+      questionsChip: "{count} questions",
+      attemptsChip: "{count} attempts",
+      nightsChip: "{count} nights",
+      calibratedBadge: "Past-Exam Calibrated",
+      viewCourse: "View course page",
+      launchKit: "Launch kit",
+      freeBadge: "Free to read",
+      breadcrumbLabel: "Breadcrumb",
+      breadcrumbHome: "Home",
+      breadcrumbVault: "Vault",
+      courseEyebrow: "Course Survival Kit",
+      landingTitle: "{course} — {title}",
+      landingDescription:
+        "{formulas} verified formulas and {questions} exam-style quick-check questions across {nights} study nights for {course} at {school}.",
+      statFormulas: "Verified formulas",
+      statQuestions: "Quick-check questions",
+      statNights: "Study nights",
+      statAttempts: "Attempts",
+      formulaPreviewTitle: "Formula preview",
+      formulaPreviewSubtitle: "A sample of the verified formulas inside this kit.",
+      syllabusTitle: "Syllabus breakdown",
+      syllabusSubtitle: "What each study night covers.",
+      nightLabel: "Night {n}",
+      sectionsCount: "{count} sections",
+      launchTitle: "Start studying in one tap",
+      launchSubtitle:
+        "Survival Sheets and static reading are 100% free. No upload, no sign-up needed to start.",
+      launchCta: "Open this kit",
+      freeReadingBadge: "100% free static reading",
+      activeAiCue:
+        "Want adaptive drills and an AI coach? Upgrade to Active-AI anytime from inside the kit.",
+      alternatesTitle: "More kits for this course",
+      alternatesSubtitle: "Other community-verified kits for the same course.",
+      notFoundTitle: "Vault course not found",
+      quizName: "{title} — Quick-Check Quiz",
     },
   },
   vi: {
@@ -2536,6 +2831,9 @@ export const translations: Record<Language, TranslationDict> = {
       switchToUntimed: "Về chế độ không giới hạn",
       survivalWorkspaceTitle: "Tờ Phao 3 Đêm + Kiểm Tra Nhanh",
       survivalWorkspaceDesc: "Tải slide một lần để nhận Tờ Phao 1 trang mỗi đêm kèm kiểm tra nhanh 10–15 câu ngay bên dưới.",
+      explainMathStepsBtn: "Giải thích từng bước tính",
+      pastExamCloneBadge: "Dạng đề thi cũ",
+      conceptReviewFallback: "Ôn tập khái niệm",
     },
     upload: {
       title: "Nạp tài liệu",
@@ -2935,6 +3233,16 @@ export const translations: Record<Language, TranslationDict> = {
       zeroCostTitle: "0đ Chi phí AI Token · Chia sẻ miễn phí",
       zeroCostDesc: "Nhập và làm bài qua liên kết chia sẻ không tốn chi phí AI vì câu hỏi và trích dẫn đã được đóng gói sẵn. Người dùng miễn phí có thể nhập và ôn tập mãi mãi!",
       earnPassNote: "🎁 Thưởng chia sẻ: Khi 3 bạn học nhập liên kết bộ đề của bạn, bạn tự động nhận ngay 3 lượt chơi Concept Remix miễn phí!",
+      kitLinkTitle: "Liên kết Bộ Đề Ngắn (/kit/)",
+      kitLinkDesc: "Chia sẻ liên kết ngắn gọn kèm Tờ Phao Sinh Tồn, Kiểm Tra Nhanh và bảng xếp hạng bạn học.",
+      kitGenerateBtn: "Tạo liên kết /kit/ ngắn",
+      kitGeneratingBtn: "Đang tạo liên kết...",
+      kitLinkAria: "Liên kết bộ đề ngắn",
+      kitOpenBtn: "Mở bộ đề",
+      kitAuthError: "Đăng nhập để tạo liên kết /kit/ ngắn, hoặc dùng liên kết #pack= bên dưới.",
+      kitPayloadTooLargeError: "Bộ đề vượt quá giới hạn 512 KB cho liên kết ngắn. Hãy xuất JSON hoặc dùng liên kết #pack= bên dưới.",
+      kitGenericError: "Chưa thể tạo liên kết ngắn lúc này. Hãy dùng liên kết #pack= bên dưới.",
+      legacyPackTitle: "Liên kết ngoại tuyến #pack= (Dự phòng)",
     },
     notes: {
       badge: "Clutch Notes AI",
@@ -2994,6 +3302,9 @@ export const translations: Record<Language, TranslationDict> = {
       needsReviewBadge: "Cần kiểm tra",
       contradictedBadge: "Mâu thuẫn nguồn",
       reviewNotePrefix: "Ghi chú kiểm tra:",
+      pastExamHitBadge: "Trúng đề thi · {n}×",
+      highYieldBadge: "Trọng tâm cao",
+      examTrapPrefix: "Bẫy đề thi:",
       whereVariables: "Trong đó:",
       whereLabel: "Trong đó:",
       slideWord: "Slide",
@@ -3458,6 +3769,140 @@ export const translations: Record<Language, TranslationDict> = {
       unifiedExtractedTooLarge: "Tổng nội dung slide vượt quá giới hạn 120.000 ký tự cho một Tờ Công Thức.",
       filesCountLabel: "{n} tệp",
       singleFileCountLabel: "1 tệp",
+      lectureSlidesSlotLabel: "Slide bài giảng",
+      pastExamToggleLabel: "Đề thi cũ / Bộ bài tập (Tùy chọn)",
+      pastExamDropzoneTitle: "Thả tối đa 3 đề thi cũ hoặc bộ bài tập",
+      pastExamDropzoneHint: "PDF hoặc PPTX · Tối đa 3 tệp (25 MB mỗi tệp) · Cân chỉnh bẫy đề thi & công thức trọng tâm",
+      pastExamExtracting: "Đang trích xuất dạng đề thi cũ…",
+      pastExamExtractedReady: "Đã hiệu chỉnh {n} trang đề thi cũ",
+      pastExamClearBtn: "Xóa đề thi cũ",
+      pastExamMaxFilesError: "Chỉ tải lên tối đa 3 tệp đề thi cũ hoặc bộ bài tập.",
+      pastExamInvalidTypeError: "Đề thi cũ chỉ hỗ trợ định dạng .pdf hoặc .pptx.",
+      pastExamTooManyPagesError: "Đề thi cũ vượt quá giới hạn 150 trang. Vui lòng chọn tệp ngắn hơn.",
+      examStylePresetLabel: "Phong cách đề thi",
+      presetBalancedMixed: "Cân bằng hỗn hợp",
+      presetCalculationHeavy: "Nặng tính toán",
+      presetConceptualTraps: "Bẫy lý thuyết",
+      upgradePlanCta: "Nâng cấp gói",
+    },
+    kit: {
+      featuredBadge: "Bộ đề mẫu tiêu biểu",
+      pastExamCalibratedBadge: "Đã hiệu chỉnh theo đề thi cũ",
+      formulasCount: "{count} công thức đã kiểm chứng",
+      questionsCount: "{count} câu hỏi",
+      attemptsCount: "{count} lượt sinh viên luyện tập",
+      freeBannerTitle: "Bộ Ôn Thi Sinh Tồn Miễn Phí 100%",
+      freeBannerDesc: "Đọc toàn bộ Tờ Phao Sinh Tồn và làm bài Kiểm Tra Nhanh cơ bản với 0 chi phí AI.",
+      tabSheets: "Tờ Phao Sinh Tồn",
+      tabDrill: "Kiểm Tra Nhanh Cơ Bản",
+      nightTabLabel: "Đêm {n}",
+      noSheetsTitle: "Bộ đề này chưa có Tờ Phao Sinh Tồn",
+      noSheetsDesc: "Làm bài Kiểm Tra Nhanh bên dưới hoặc tải slide môn học của bạn để tạo Tờ Phao.",
+      drillStartTitle: "Bài Kiểm Tra Nhanh Cơ Bản",
+      drillStartDesc: "Kiểm tra khả năng ghi nhớ với {count} câu hỏi trọng tâm kèm giải thích từng bước.",
+      drillStartBtn: "Bắt đầu Kiểm tra nhanh",
+      drillQuestionOf: "Câu {current} trên {total}",
+      drillScoreLabel: "Điểm: {correct}/{answered}",
+      drillCorrect: "Chính xác!",
+      drillIncorrect: "Chưa đúng",
+      drillNextBtn: "Câu tiếp theo",
+      drillFinishBtn: "Hoàn thành & Xem xếp hạng",
+      drillRestartBtn: "Làm lại bài kiểm tra",
+      drillEmpty: "Chưa có câu hỏi luyện tập trong bộ đề này.",
+      percentileBanner: "Top {topPercent}% trong {attemptCount} bạn học trên bộ đề này",
+      referralCardTitle: "Mở Khóa Xuất PDF Kèm Mã QR Miễn Phí",
+      referralCardDesc: "Chia sẻ bộ đề cho 2 bạn cùng lớp hoàn thành bài Kiểm Tra Nhanh để mở khóa xuất PDF miễn phí.",
+      referralUnlockedDesc: "Đã mở khóa! Đủ 2 bạn học đã hoàn thành bài kiểm tra qua liên kết của bạn. Hãy xuất PDF ngay.",
+      referralProgressLabel: "{count}/{target} bạn học đã hoàn thành",
+      referralUnlockedBadge: "Đã mở khóa",
+      referralCopyLinkBtn: "Chép liên kết chia sẻ",
+      referralCopiedBtn: "Đã chép liên kết!",
+      referralCopyError: "Không thể sao chép tự động — hãy chọn liên kết bên dưới.",
+      referralLinkAria: "Liên kết chia sẻ cho bạn học",
+      exportQrPdfBtn: "Xuất PDF QR Miễn Phí",
+      exportQrPdfLockedBtn: "Xuất PDF QR Miễn Phí ({count}/{target})",
+      exportCleanPdfBtn: "Xuất PDF Không Watermark",
+      exportCleanPdfProTag: "PRO",
+      qrPdfFooterLabel: "Bài tập tương tác miễn phí & biến thể đề mới",
+      activeAiActionsTitle: "Nâng Cấp & Công Cụ AI Nâng Cao",
+      activeAiActionsDesc: "Tờ phao tĩnh và bài kiểm tra cơ bản hoàn toàn miễn phí. Các tính năng AI chủ động sử dụng hạn mức AI hoặc Gói Ôn Thi.",
+      remixBtn: "Biến Đổi Số Liệu Đề Thi",
+      explainStepsBtn: "Giải Thích Từng Bước Tính",
+      closeCoachBtn: "Đóng Gia Sư AI",
+      uploadOwnCta: "Tải Slide Môn Học Của Tôi",
+      submittingAttempt: "Đang cập nhật xếp hạng của bạn...",
+      attemptError: "Chưa thể lưu kết quả lên máy chủ, đang hiển thị tóm tắt cục bộ.",
+      courseCodeLabel: "Môn học",
+      schoolLabel: "Trường",
+      optionLabel: "Đáp án",
+      coachContextPrefix: "Hãy giải thích từng bước cách giải câu hỏi này và lý do đáp án đúng là chính xác:",
+      explanationLabel: "Giải thích",
+      citationLabel: "Nguồn",
+      sampleStripEyebrow: "Bộ Đề Mẫu Không Cần Tải Slide",
+      sampleStripTitle: "Thử Ngay Bộ Ôn Thi Sinh Tồn 1 Chạm",
+      sampleStripSubtitle: "Tờ Phao Sinh Tồn & Bài Kiểm Tra Nhanh sẵn sàng ngay cho các môn đại cương trọng tâm.",
+      sampleChipFormulas: "{count} công thức",
+      sampleChipQuestions: "{count} câu",
+      sampleChipZeroUpload: "Miễn phí 1 chạm",
+      sampleChipCalibrated: "Chuẩn đề thi",
+    },
+    vault: {
+      metaTitle: "Kho Đề Cương — Bộ Ôn Thi Miễn Phí Theo Trường & Môn Học | Clutch Arena",
+      metaDescription:
+        "Khám phá Kho Đề Cương công khai của Clutch Arena: tờ phao công thức đã xác minh và bài kiểm tra nhanh sát đề thi đại học. Đọc miễn phí 100%, bắt đầu chỉ với 1 chạm.",
+      eyebrow: "Kho Đề Cương Công Khai",
+      title: "Tìm bộ ôn thi sinh tồn cho môn của bạn",
+      subtitle:
+        "Tờ phao công thức và bài kiểm tra nhanh do cộng đồng xác minh, sắp xếp theo trường và môn học. Đọc miễn phí, bắt đầu chỉ với 1 chạm.",
+      searchLabel: "Tìm trong kho",
+      searchPlaceholder: "Tìm theo môn học, trường hoặc chủ đề",
+      universityLabel: "Trường đại học",
+      allUniversities: "Tất cả các trường",
+      languageLabel: "Ngôn ngữ",
+      allLanguages: "Tất cả ngôn ngữ",
+      languageEn: "Tiếng Anh",
+      languageVi: "Tiếng Việt",
+      calibratedToggle: "Chuẩn hóa theo đề thi cũ",
+      resultsCount: "{count} bộ",
+      emptyTitle: "Không có bộ nào khớp bộ lọc",
+      emptyHint: "Hãy thử mã môn học hoặc chủ đề khác, hoặc xóa bộ lọc.",
+      clearFilters: "Xóa bộ lọc",
+      formulasChip: "{count} công thức đã xác minh",
+      questionsChip: "{count} câu hỏi",
+      attemptsChip: "{count} lượt làm",
+      nightsChip: "{count} đêm",
+      calibratedBadge: "Chuẩn hóa theo đề thi cũ",
+      viewCourse: "Xem trang môn học",
+      launchKit: "Mở bộ ôn thi",
+      freeBadge: "Đọc miễn phí",
+      breadcrumbLabel: "Đường dẫn",
+      breadcrumbHome: "Trang chủ",
+      breadcrumbVault: "Kho đề cương",
+      courseEyebrow: "Bộ Ôn Thi Sinh Tồn",
+      landingTitle: "{course} — {title}",
+      landingDescription:
+        "{formulas} công thức đã xác minh và {questions} câu kiểm tra nhanh sát đề thi, trải dài {nights} đêm ôn tập cho môn {course} tại {school}.",
+      statFormulas: "Công thức đã xác minh",
+      statQuestions: "Câu kiểm tra nhanh",
+      statNights: "Đêm ôn tập",
+      statAttempts: "Lượt làm",
+      formulaPreviewTitle: "Xem trước công thức",
+      formulaPreviewSubtitle: "Một số công thức đã xác minh có trong bộ ôn thi này.",
+      syllabusTitle: "Nội dung từng đêm",
+      syllabusSubtitle: "Mỗi đêm ôn tập bao gồm những gì.",
+      nightLabel: "Đêm {n}",
+      sectionsCount: "{count} phần",
+      launchTitle: "Bắt đầu học chỉ với 1 chạm",
+      launchSubtitle:
+        "Tờ phao sinh tồn và phần đọc tĩnh miễn phí 100%. Không cần tải tài liệu hay đăng ký để bắt đầu.",
+      launchCta: "Mở bộ ôn thi này",
+      freeReadingBadge: "Đọc tĩnh miễn phí 100%",
+      activeAiCue:
+        "Muốn luyện tập thích ứng và gia sư AI? Nâng cấp lên Active-AI bất cứ lúc nào ngay trong bộ ôn thi.",
+      alternatesTitle: "Các bộ khác cho môn này",
+      alternatesSubtitle: "Những bộ ôn thi khác do cộng đồng xác minh cho cùng môn học.",
+      notFoundTitle: "Không tìm thấy môn học trong kho",
+      quizName: "{title} — Bài kiểm tra nhanh",
     },
   },
 };

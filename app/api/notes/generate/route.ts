@@ -1,7 +1,8 @@
 import "@/lib/polyfills/pdf-node-polyfills";
 import { NextRequest } from "next/server";
 import * as Sentry from "@sentry/nextjs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { verifyNotesAccess } from "@/lib/auth/notes-guard";
 import { getAuthoritativeBillingRegion } from "@/lib/pricing/region";
 import { isPaidTier } from "@/lib/pricing/tiers";
@@ -30,13 +31,19 @@ import { normalizePdfMathSymbols } from "@/lib/notes/pdf-symbol-normalizer";
 import { deduplicateAnimationSlides } from "@/lib/ingestion/content-hash";
 import { buildFormulaInventory } from "@/lib/notes/formula-inventory";
 import { IngestionError } from "@/lib/ingestion/errors";
+import { computeCalibratedFocusHash } from "@/lib/ingestion/handler";
 import { isAllowedOrigin } from "@/lib/utils";
 import {
   MAX_FILE_BYTES,
   MAX_EXTRACTED_CHARACTERS,
   MAX_PDF_PAGES,
 } from "@/lib/ingestion/limits";
-import type { SourceBlock } from "@/lib/schemas/ingestion";
+import {
+  examStylePresetSchema,
+  sourceBlockSchema,
+  type ExamStylePreset,
+  type SourceBlock,
+} from "@/lib/schemas/ingestion";
 import {
   computeNotesV2DeckCogsUsd,
   getNotesCompilerModel,
@@ -51,7 +58,21 @@ export const NOTES_SHARED_CACHE_PIPELINE_VERSION: never = "notes-v2" as never;
 const MAX_NOTES_MULTIPART_BYTES = MAX_FILE_BYTES + 512 * 1024;
 const MAX_NOTES_JSON_BYTES = 2 * 1024 * 1024;
 const NOTES_REQUEST_TIMEOUT_MS = 240_000;
+const pastExamSourcesSchema = z.array(sourceBlockSchema).max(150);
 let activeNotesRequests = 0;
+
+function cleanSourceTextLines(rawText: string): string {
+  return normalizePdfMathSymbols(rawText)
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/[\t\v\f\r]+/g, " ")
+        .replace(/[\x00-\x08\x0E-\x1F]/g, "")
+        .trim(),
+    )
+    .filter(Boolean)
+    .join("\n");
+}
 
 function parseNightIndex(
   raw: unknown,
@@ -323,6 +344,8 @@ export async function POST(request: NextRequest) {
     let fileName = "lecture-slides.pptx";
     let slideCount = 1;
     let sources: SourceBlock[] = [];
+    let pastExamSources: SourceBlock[] | undefined;
+    let examStylePreset: ExamStylePreset | undefined;
     let warnings: string[] = [];
     let focus: string | undefined;
     let parsedDeck: Awaited<ReturnType<typeof parseSlideDeck>> | undefined;
@@ -364,23 +387,38 @@ export async function POST(request: NextRequest) {
           400,
         );
       }
-      if (
-        (parsedNight.nightIndex === 2 || parsedNight.nightIndex === 3) &&
-        !isPaidTier(effectiveTier)
-      ) {
-        return jsonResponse(
-          {
-            ok: false,
-            error: {
-              code: "NIGHT_PAYWALL_REQUIRED",
-              message:
-                "Night 1 is free. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3.",
-              nightIndex: parsedNight.nightIndex,
-              requiredTier: "cram_pass",
+
+      const rawExamStylePreset = formData.get("examStylePreset");
+      if (rawExamStylePreset !== null) {
+        if (typeof rawExamStylePreset !== "string") {
+          return jsonResponse(
+            {
+              ok: false,
+              error: {
+                code: "INVALID_SLIDES_PAYLOAD",
+                message: "examStylePreset must be a valid preset string.",
+              },
             },
-          },
-          403,
-        );
+            400,
+          );
+        }
+        const trimmedPreset = rawExamStylePreset.trim();
+        if (trimmedPreset !== "") {
+          const parsedPreset = examStylePresetSchema.safeParse(trimmedPreset);
+          if (!parsedPreset.success) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: {
+                  code: "INVALID_SLIDES_PAYLOAD",
+                  message: "Invalid examStylePreset value.",
+                },
+              },
+              400,
+            );
+          }
+          examStylePreset = parsedPreset.data;
+        }
       }
 
       const file = formData.get("file");
@@ -419,10 +457,7 @@ export async function POST(request: NextRequest) {
       const fileBytes = Buffer.from(await file.arrayBuffer());
       const fileSha256 = computeFileSha256(fileBytes);
       verifiedFileSha256 = fileSha256;
-      const normalizedFocus = (focus || "").trim().toLowerCase();
-      const focusHash = normalizedFocus
-        ? createHash("sha256").update(normalizedFocus).digest("hex").slice(0, 16)
-        : "";
+      const focusHash = computeCalibratedFocusHash(focus, pastExamSources, examStylePreset);
 
       const cachedFromStore = await getSharedDeckCache({
         contentHash: "",
@@ -573,24 +608,6 @@ export async function POST(request: NextRequest) {
           400,
         );
       }
-      if (
-        (parsedNight.nightIndex === 2 || parsedNight.nightIndex === 3) &&
-        !isPaidTier(effectiveTier)
-      ) {
-        return jsonResponse(
-          {
-            ok: false,
-            error: {
-              code: "NIGHT_PAYWALL_REQUIRED",
-              message:
-                "Night 1 is free. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3.",
-              nightIndex: parsedNight.nightIndex,
-              requiredTier: "cram_pass",
-            },
-          },
-          403,
-        );
-      }
 
       fileName =
         typeof jsonBody?.fileName === "string" && jsonBody.fileName.trim()
@@ -618,6 +635,88 @@ export async function POST(request: NextRequest) {
           },
           400,
         );
+      }
+
+      if (jsonBody?.examStylePreset !== undefined && jsonBody?.examStylePreset !== null) {
+        const parsedPreset = examStylePresetSchema.safeParse(jsonBody.examStylePreset);
+        if (!parsedPreset.success) {
+          return jsonResponse(
+            {
+              ok: false,
+              error: {
+                code: "INVALID_SLIDES_PAYLOAD",
+                message: "Invalid examStylePreset value.",
+              },
+            },
+            400,
+          );
+        }
+        examStylePreset = parsedPreset.data;
+      }
+
+      let rawPastExamTotalChars = 0;
+      if (jsonBody?.pastExamSources !== undefined && jsonBody?.pastExamSources !== null) {
+        const parsedPastExam = pastExamSourcesSchema.safeParse(jsonBody.pastExamSources);
+        if (!parsedPastExam.success) {
+          const tooManyBlocks = parsedPastExam.error.issues.some(
+            (issue) => issue.code === "too_big" && issue.path.length === 0,
+          );
+          if (tooManyBlocks) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: {
+                  code: "TOO_MANY_PAGES",
+                  message: "Upload at most 150 past exam slides/pages at a time.",
+                },
+              },
+              413,
+            );
+          }
+          const tooMuchText = parsedPastExam.error.issues.some(
+            (issue) =>
+              issue.code === "too_big" &&
+              issue.path.length === 2 &&
+              issue.path[1] === "text",
+          );
+          if (tooMuchText) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: {
+                  code: "TOO_MUCH_TEXT",
+                  message: `The slide deck and past-exam materials exceed the ${MAX_EXTRACTED_CHARACTERS.toLocaleString()} character limit. Please split by lecture topic.`,
+                },
+              },
+              413,
+            );
+          }
+          return jsonResponse(
+            {
+              ok: false,
+              error: {
+                code: "INVALID_SLIDES_PAYLOAD",
+                message: "pastExamSources must be an array of valid source blocks (up to 150).",
+              },
+            },
+            400,
+          );
+        }
+
+        const normalizedPastExam: SourceBlock[] = [];
+        for (const block of parsedPastExam.data) {
+          rawPastExamTotalChars += block.text.length;
+          const cleanText = cleanSourceTextLines(block.text);
+          if (!cleanText) continue;
+          normalizedPastExam.push({
+            id: block.id,
+            label: block.label,
+            text: cleanText,
+          });
+        }
+        if (normalizedPastExam.length > 0) {
+          pastExamSources = normalizedPastExam;
+        }
       }
 
       if (Array.isArray(jsonBody?.warnings)) {
@@ -680,10 +779,11 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        const totalCharacters = jsonBody.sources.reduce(
-          (sum: number, s: any) => sum + s.text.length,
-          0,
-        );
+        const totalCharacters =
+          jsonBody.sources.reduce(
+            (sum: number, s: any) => sum + s.text.length,
+            0,
+          ) + rawPastExamTotalChars;
         if (totalCharacters > MAX_EXTRACTED_CHARACTERS) {
           return jsonResponse(
             {
@@ -700,16 +800,7 @@ export async function POST(request: NextRequest) {
         sources = jsonBody.sources.map((s: any, idx: number) => ({
           id: typeof s.id === "string" && s.id.trim() ? s.id.trim() : `slide-${idx + 1}`,
           label: s.label,
-          text: normalizePdfMathSymbols(s.text)
-            .split("\n")
-            .map((line) =>
-              line
-                .replace(/[\t\v\f\r]+/g, " ")
-                .replace(/[\x00-\x08\x0E-\x1F]/g, "")
-                .trim(),
-            )
-            .filter(Boolean)
-            .join("\n"),
+          text: cleanSourceTextLines(s.text),
         }));
 
         // Deduplicate progressive animation slides for JSON sources
@@ -727,7 +818,7 @@ export async function POST(request: NextRequest) {
             : sources.length;
       } else if (typeof jsonBody?.slidesText === "string" && jsonBody.slidesText.trim()) {
         const trimmedText = jsonBody.slidesText.trim();
-        if (trimmedText.length > MAX_EXTRACTED_CHARACTERS) {
+        if (trimmedText.length + rawPastExamTotalChars > MAX_EXTRACTED_CHARACTERS) {
           return jsonResponse(
             {
               ok: false,
@@ -740,16 +831,7 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        const normalizedText = normalizePdfMathSymbols(trimmedText)
-          .split("\n")
-          .map((line) =>
-            line
-              .replace(/[\t\v\f\r]+/g, " ")
-              .replace(/[\x00-\x08\x0E-\x1F]/g, "")
-              .trim(),
-          )
-          .filter(Boolean)
-          .join("\n");
+        const normalizedText = cleanSourceTextLines(trimmedText);
 
         sources = [
           {
@@ -779,10 +861,7 @@ export async function POST(request: NextRequest) {
       pageCount: slideCount,
       imageHashes: parsedDeck?.imageHashes ?? cachedImageHashes,
     });
-    const normalizedFocus = (focus || "").trim().toLowerCase();
-    const focusHash = normalizedFocus
-      ? createHash("sha256").update(normalizedFocus).digest("hex").slice(0, 16)
-      : "";
+    const focusHash = computeCalibratedFocusHash(focus, pastExamSources, examStylePreset);
     const reservedCostUsd =
       effectiveTier === "contender" || effectiveTier === "free" ? 0.015 : 0.02;
 
@@ -902,6 +981,8 @@ export async function POST(request: NextRequest) {
       fileName,
       slideCount,
       sources,
+      ...(pastExamSources ? { pastExamSources } : {}),
+      ...(examStylePreset ? { examStylePreset } : {}),
       focus,
       tier: effectiveTier,
       signal,

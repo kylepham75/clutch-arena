@@ -36,8 +36,8 @@ test.describe("Concept Mastery & Weak Spot Sprints", () => {
 
     // Verify Deck Concepts aside shows mastery badges
     const deckIntelCard = page.locator(".deck-intel-card");
-    await expect(deckIntelCard.getByText("Khái niệm trong bộ đề")).toBeVisible();
-    await expect(deckIntelCard.getByText("33% Ôn lại").first()).toBeVisible();
+    await expect(deckIntelCard.getByText("DECK CONCEPTS")).toBeVisible();
+    await expect(deckIntelCard.getByText("33% Needs Review").first()).toBeVisible();
 
     // Verify Comeback Sprint Ready card is visible
     await expect(page.getByText("Comeback Sprint Ready")).toBeVisible();
@@ -87,9 +87,9 @@ test.describe("Concept Mastery & Weak Spot Sprints", () => {
       page.getByRole("heading", { name: "Microeconomics essentials" }),
     ).toBeVisible();
 
-    // Badges in deck concept list show question counts ("1 câu") when untested
+    // Badges in deck concept list show "New" when untested
     const deckConceptList = page.locator(".deck-intel-card .topic-list");
-    await expect(deckConceptList.getByText("1 câu").first()).toBeVisible();
+    await expect(deckConceptList.getByText("New").first()).toBeVisible();
     await expect(page.getByText("Comeback Sprint Ready")).not.toBeVisible();
   });
 });

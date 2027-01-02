@@ -6,6 +6,8 @@ import {
 } from "@/lib/math/latex";
 import { normalizePdfMathSymbols } from "@/lib/notes/pdf-symbol-normalizer";
 import { CLUTCH_ARENA_ICON_DATA_URL, CLUTCH_ARENA_BRAND_NAME } from "@/lib/notes/brand-assets";
+import { generateQrSvg } from "@/lib/notes/qr-svg";
+import { isPaidTier } from "@/lib/pricing/tiers";
 import type {
   ClutchNote,
   PublishedHandout,
@@ -22,6 +24,9 @@ export interface PdfWatermarkOptions {
   customBrandName?: string;
   customLogoUrl?: string;
   tier?: string;
+  watermarkMode?: "default" | "referral_qr" | "clean";
+  kitShareUrl?: string;
+  qrLabel?: string;
 }
 
 /**
@@ -51,6 +56,15 @@ export function toPublishedHandout(note: ClutchNote | PublishedHandout): Publish
       ...formula,
       status: isNoisy ? undefined : formula.status,
       reviewReason: isNoisy ? undefined : formula.reviewReason,
+      ...(formula.pastExamHitCount !== undefined
+        ? { pastExamHitCount: formula.pastExamHitCount }
+        : {}),
+      ...(formula.examYieldTier !== undefined
+        ? { examYieldTier: formula.examYieldTier }
+        : {}),
+      ...(formula.examTrapNote !== undefined
+        ? { examTrapNote: formula.examTrapNote }
+        : {}),
     };
   }
 
@@ -60,6 +74,15 @@ export function toPublishedHandout(note: ClutchNote | PublishedHandout): Publish
       ...bullet,
       status: isNoisy ? undefined : bullet.status,
       reviewReason: isNoisy ? undefined : bullet.reviewReason,
+      ...(bullet.pastExamHitCount !== undefined
+        ? { pastExamHitCount: bullet.pastExamHitCount }
+        : {}),
+      ...(bullet.examYieldTier !== undefined
+        ? { examYieldTier: bullet.examYieldTier }
+        : {}),
+      ...(bullet.examTrapNote !== undefined
+        ? { examTrapNote: bullet.examTrapNote }
+        : {}),
     };
   }
 
@@ -73,6 +96,15 @@ export function toPublishedHandout(note: ClutchNote | PublishedHandout): Publish
           ...item,
           status: isNoisy ? undefined : item.status,
           reviewReason: isNoisy ? undefined : item.reviewReason,
+          ...(item.pastExamHitCount !== undefined
+            ? { pastExamHitCount: item.pastExamHitCount }
+            : {}),
+          ...(item.examYieldTier !== undefined
+            ? { examYieldTier: item.examYieldTier }
+            : {}),
+          ...(item.examTrapNote !== undefined
+            ? { examTrapNote: item.examTrapNote }
+            : {}),
         };
       }),
     };
@@ -361,6 +393,18 @@ export function renderFormulaStatusBadge(formula: NoteFormula): string {
   return "";
 }
 
+export function renderPastExamBadgeHtml(
+  hitCount?: number,
+  yieldTier?: string,
+): string {
+  const hasHitCount = typeof hitCount === "number" && hitCount > 0;
+  if (!hasHitCount && yieldTier !== "high") return "";
+  const label = hasHitCount
+    ? `Past-Exam Hit · ${hitCount}×`
+    : "High-Yield";
+  return `<span class="pdf-past-exam-badge">${escapeHtml(label)}</span>`;
+}
+
 export function renderDivergenceNoticeHtml(notice: TextbookDivergenceNotice): string {
   const slideChip = notice.slide
     ? `<span class="pdf-slide-chip">Slide ${notice.slide}</span>`
@@ -406,13 +450,17 @@ function renderFormulaHtml(formula: NoteFormula): string {
   const mathHtml = renderPdfFormula(formula.latex, true);
 
   const statusBadge = renderFormulaStatusBadge(formula);
+  const pastExamBadge = renderPastExamBadgeHtml(
+    formula.pastExamHitCount,
+    formula.examYieldTier,
+  );
   const slideChip = formula.slide
     ? `<span class="pdf-slide-chip">Slide ${formula.slide}</span>`
     : "";
 
   const chipsHtml =
-    slideChip || statusBadge
-      ? `<div class="pdf-formula-badges">${slideChip}${statusBadge}</div>`
+    slideChip || statusBadge || pastExamBadge
+      ? `<div class="pdf-formula-badges">${slideChip}${statusBadge}${pastExamBadge}</div>`
       : "";
 
   const titleOrLead = formula.leadText
@@ -435,6 +483,10 @@ function renderFormulaHtml(formula: NoteFormula): string {
           <strong>Contradiction:</strong> ${escapeHtml(formula.reviewReason)}
         </div>`
       : "";
+
+  const examTrapHtml = formula.examTrapNote
+    ? `<div class="pdf-exam-trap-note"><strong>Exam Trap:</strong> ${formatTextWithMath(formula.examTrapNote)}</div>`
+    : "";
 
   const variablesHtml =
     formula.variables && formula.variables.length > 0
@@ -467,6 +519,7 @@ function renderFormulaHtml(formula: NoteFormula): string {
       <div class="pdf-formula-row">
         <div class="pdf-formula-card">${mathHtml}</div>
       </div>
+      ${examTrapHtml}
       ${variablesHtml}
       ${descHtml}
       ${divergenceNoticesHtml}
@@ -490,15 +543,22 @@ function renderGroundedBulletListHtml(items?: GroundedBullet[]): string {
           ? `<span class="pdf-slide-chip">Slide ${b.slide}</span>`
           : "";
         const statusBadge = renderItemStatusBadge(b.status);
+        const pastExamBadge = renderPastExamBadgeHtml(
+          b.pastExamHitCount,
+          b.examYieldTier,
+        );
         const chipsHtml =
-          slideChip || statusBadge
-            ? `<span class="pdf-inline-chips">${slideChip}${statusBadge}</span> `
+          slideChip || statusBadge || pastExamBadge
+            ? `<span class="pdf-inline-chips">${slideChip}${statusBadge}${pastExamBadge}</span> `
             : "";
         const reviewNoteHtml =
           b.reviewReason && b.status === "contradicted"
             ? `<div class="pdf-bullet-review-reason pdf-review-reason-contradicted"><strong>Contradiction:</strong> ${escapeHtml(b.reviewReason)}</div>`
             : "";
-        return `<li>${chipsHtml}${formatTextWithMath(b.text)}${reviewNoteHtml}</li>`;
+        const examTrapHtml = b.examTrapNote
+          ? `<div class="pdf-exam-trap-note"><strong>Exam Trap:</strong> ${formatTextWithMath(b.examTrapNote)}</div>`
+          : "";
+        return `<li>${chipsHtml}${formatTextWithMath(b.text)}${reviewNoteHtml}${examTrapHtml}</li>`;
       })
       .join("")}
   </ul>`;
@@ -656,6 +716,20 @@ function isValidCustomLogoUrl(url?: string): boolean {
   );
 }
 
+function sanitizeShareUrl(url?: string): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    (trimmed.startsWith("/") && !trimmed.startsWith("//"))
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function generateClutchNotePdfHtml(
   rawNote: ClutchNote | PublishedHandout,
   options?: PdfWatermarkOptions,
@@ -675,6 +749,183 @@ export function generateClutchNotePdfHtml(
     canCustomize && options?.customLogoUrl && isValidCustomLogoUrl(options.customLogoUrl)
       ? escapeHtml(options.customLogoUrl.trim())
       : CLUTCH_ARENA_ICON_DATA_URL;
+
+  const normalizedTier = options?.tier?.toLowerCase().trim();
+  const hasPaidTier = isPaidTier(options?.tier) || normalizedTier === "cram";
+  const hasCustomBrandOrLogo = Boolean(
+    options?.customBrandName?.trim() || options?.customLogoUrl?.trim(),
+  );
+
+  const safeShareUrl =
+    options?.watermarkMode === "referral_qr"
+      ? sanitizeShareUrl(options?.kitShareUrl)
+      : null;
+
+  let qrSvgMarkup: string | null = null;
+  if (safeShareUrl) {
+    try {
+      qrSvgMarkup = generateQrSvg(safeShareUrl, { size: 68, margin: 2 });
+    } catch {
+      qrSvgMarkup = null;
+    }
+  }
+
+  let resolvedMode: "referral_qr" | "clean" | "default";
+  if (options?.watermarkMode === "referral_qr" && safeShareUrl && qrSvgMarkup) {
+    resolvedMode = "referral_qr";
+  } else if (
+    options?.watermarkMode === "clean" ||
+    (options?.watermarkMode !== "default" && hasPaidTier && !hasCustomBrandOrLogo)
+  ) {
+    resolvedMode = "clean";
+  } else {
+    resolvedMode = "default";
+  }
+
+  const qrLabelText =
+    options?.qrLabel?.trim() || "Free interactive drills & fresh exam numbers";
+
+  const watermarkCss =
+    resolvedMode === "default"
+      ? `
+    /* Fixed watermark overlay: Centered Clutch Arena icon + name */
+    .watermark-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 100;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+
+    .watermark-center-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      opacity: 0.055;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    .watermark-big-icon {
+      width: 240px;
+      height: 240px;
+      object-fit: contain;
+    }
+
+    .watermark-name-below {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 34px;
+      font-weight: 900;
+      letter-spacing: 8px;
+      color: #1a2717;
+      text-transform: uppercase;
+      margin-top: 14px;
+      white-space: nowrap;
+    }
+`
+      : "";
+
+  const watermarkPrintCss =
+    resolvedMode === "default"
+      ? `
+      .watermark-overlay {
+        display: flex !important;
+      }`
+      : "";
+
+  const qrFooterCss =
+    resolvedMode === "referral_qr"
+      ? `
+    .pdf-qr-footer {
+      margin-top: 16px;
+      padding: 12px 16px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      background: #fafaf9;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .pdf-qr-code-wrap {
+      flex-shrink: 0;
+      line-height: 0;
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 4px;
+      padding: 4px;
+    }
+    .pdf-qr-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .pdf-qr-brand {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #e85d2a;
+      margin-bottom: 2px;
+    }
+    .pdf-qr-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #111827;
+      margin-bottom: 3px;
+    }
+    .pdf-qr-url {
+      font-size: 11px;
+      color: #4b5563;
+      word-break: break-all;
+    }
+`
+      : "";
+
+  const qrFooterPrintCss =
+    resolvedMode === "referral_qr"
+      ? `
+      .pdf-qr-footer {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        background: #ffffff !important;
+      }`
+      : "";
+
+  const watermarkOverlayHtml =
+    resolvedMode === "default"
+      ? `
+  <div class="watermark-overlay" aria-hidden="true">
+    <div class="watermark-center-badge">
+      <img src="${logoUrl}" class="watermark-big-icon" alt="${brandName}" />
+      <div class="watermark-name-below">${brandName}</div>
+    </div>
+  </div>
+`
+      : "";
+
+  const qrFooterHtml =
+    resolvedMode === "referral_qr" && safeShareUrl && qrSvgMarkup
+      ? `
+    <div class="pdf-qr-footer">
+      <div class="pdf-qr-code-wrap">${qrSvgMarkup}</div>
+      <div class="pdf-qr-meta">
+        <div class="pdf-qr-brand">${brandName} · Study Kit</div>
+        <div class="pdf-qr-label">${escapeHtml(qrLabelText)}</div>
+        <div class="pdf-qr-url">${escapeHtml(safeShareUrl)}</div>
+      </div>
+    </div>
+`
+      : "";
 
   const unattachedDivergences = getUnattachedDivergenceNotices(note);
 
@@ -956,10 +1207,7 @@ export function generateClutchNotePdfHtml(
       .pdf-recipe-heading {
         break-after: avoid;
         page-break-after: avoid;
-      }
-      .watermark-overlay {
-        display: flex !important;
-      }
+      }${watermarkPrintCss}${qrFooterPrintCss}
     }
 
     * {
@@ -981,49 +1229,7 @@ export function generateClutchNotePdfHtml(
     h1, h2, h3, .doc-main-title, .pdf-section-title-vi, .pdf-sub-heading, .pdf-recipe-heading {
       font-family: 'Lora', 'Be Vietnam Pro', Georgia, serif;
     }
-
-    /* Fixed watermark overlay: Centered Clutch Arena icon + name */
-    .watermark-overlay {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      pointer-events: none;
-      z-index: 100;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      overflow: hidden;
-    }
-
-    .watermark-center-badge {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      opacity: 0.055;
-      user-select: none;
-      pointer-events: none;
-    }
-
-    .watermark-big-icon {
-      width: 240px;
-      height: 240px;
-      object-fit: contain;
-    }
-
-    .watermark-name-below {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 34px;
-      font-weight: 900;
-      letter-spacing: 8px;
-      color: #1a2717;
-      text-transform: uppercase;
-      margin-top: 14px;
-      white-space: nowrap;
-    }
+${watermarkCss}
 
     /* Screen top toolbar (hidden when printing) */
     .screen-toolbar {
@@ -1234,6 +1440,33 @@ export function generateClutchNotePdfHtml(
       background: #fff1f2;
       color: #be123c;
       border: 1px solid #fecdd3;
+    }
+    .pdf-past-exam-badge {
+      display: inline-block;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 10.5px;
+      font-weight: 600;
+      border-radius: 4px;
+      padding: 1px 7px;
+      line-height: 1.4;
+      white-space: nowrap;
+      vertical-align: middle;
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    .pdf-exam-trap-note {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 11.5px;
+      line-height: 1.45;
+      padding: 5px 9px;
+      border-radius: 4px;
+      margin: 6px 0;
+      background: #fffbeb;
+      color: #78350f;
+      border: 1px solid #fde68a;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
 
     .pdf-inline-chips {
@@ -1672,7 +1905,7 @@ export function generateClutchNotePdfHtml(
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 10.5px;
       color: #6b7280;
-    }
+    }${qrFooterCss}
   </style>
 </head>
 <body>
@@ -1688,14 +1921,7 @@ export function generateClutchNotePdfHtml(
       <button class="btn-action btn-secondary" onclick="window.close()">Close</button>
     </div>
   </div>
-
-  <div class="watermark-overlay" aria-hidden="true">
-    <div class="watermark-center-badge">
-      <img src="${logoUrl}" class="watermark-big-icon" alt="${brandName}" />
-      <div class="watermark-name-below">${brandName}</div>
-    </div>
-  </div>
-
+${watermarkOverlayHtml}
   <div class="sheet-wrapper">
     <div class="handout-course-line">${escapeHtml(note.subject)} — Clutch Notes AI</div>
     <h1 class="doc-main-title">${escapeHtml(note.title)}</h1>
@@ -1708,7 +1934,7 @@ export function generateClutchNotePdfHtml(
     <footer class="pdf-footer">
       <div>${brandName} · Concise Study Handout</div>
       <div>${escapeHtml(note.originalFileName)}</div>
-    </footer>
+    </footer>${qrFooterHtml}
   </div>
 </body>
 </html>`;

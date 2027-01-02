@@ -34,6 +34,7 @@ export function RunSummary({
   onNextStep,
   isMockFinal,
   mockFinalPassed,
+  kitPercentile,
 }: {
   state: GameState;
   pack: StudyPack;
@@ -48,6 +49,7 @@ export function RunSummary({
   onNextStep?: () => void;
   isMockFinal?: boolean;
   mockFinalPassed?: boolean;
+  kitPercentile?: { attemptCount: number; topPercent: number };
 }) {
   const { t } = useLanguage();
   const correct = state.attempts.filter((a) => a.correct).length;
@@ -69,6 +71,19 @@ export function RunSummary({
       </span>
       <h1>{passed ? t.run.summaryTitleWon : t.run.summaryTitleLost}</h1>
       <p>{passed ? t.run.summarySubtitleWon : t.run.summarySubtitleLost}</p>
+      {kitPercentile && kitPercentile.attemptCount > 0 && (
+        <div
+          data-testid="run-summary-percentile"
+          className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fff3ee] border border-[#fbd5c5] text-[#b83d10] text-xs sm:text-sm font-bold mt-3"
+        >
+          <Trophy size={15} className="shrink-0 text-[#e85d2a]" aria-hidden="true" />
+          <span>
+            {t.kit.percentileBanner
+              .replace("{topPercent}", String(kitPercentile.topPercent))
+              .replace("{attemptCount}", String(kitPercentile.attemptCount))}
+          </span>
+        </div>
+      )}
       <div className="summary-stats">
         <div>
           <Zap size={19} />

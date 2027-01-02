@@ -39,6 +39,20 @@ async function loadSampleDeck(page: Page) {
   ).toBeVisible();
 }
 
+async function ensureTimedMode(page: Page) {
+  const toggle = page.getByTestId("setup-untimed-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) === "true") {
+    await toggle.click();
+    try {
+      await page.clock.runFor(50);
+    } catch {
+      // Clock is not installed in un-mocked tests.
+    }
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  }
+}
+
 async function start(page: Page) {
   await page.goto("/");
   try {
@@ -47,6 +61,7 @@ async function start(page: Page) {
     // Clock is not installed in un-mocked tests.
   }
   await loadSampleDeck(page);
+  await ensureTimedMode(page);
   await page.getByRole("button", { name: /Start Clutch Run/ }).click();
   try {
     await page.clock.runFor(50);
@@ -103,6 +118,7 @@ test("a perfect keyboard run scores 700 XP, saves once, and restarts cleanly", a
     )
     .toBe(1);
   await page.getByRole("button", { name: "Play Again" }).click();
+  await ensureTimedMode(page);
   await page.getByRole("button", { name: /Start Clutch Run/ }).click();
   await expect(page.getByTestId("score")).toHaveText("0 XP");
   await expect(page.getByTestId("lives")).toHaveAttribute(

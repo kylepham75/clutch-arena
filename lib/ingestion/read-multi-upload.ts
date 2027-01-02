@@ -98,10 +98,18 @@ export async function readMultiUpload(request: Request, signal: AbortSignal) {
   }
 
   const optionFields = form.getAll("options");
+  const examStylePresetField = form.get("examStylePreset");
+  const examStylePresetValue =
+    typeof examStylePresetField === "string" && examStylePresetField.trim().length > 0
+      ? examStylePresetField.trim()
+      : undefined;
   try {
     const rawOptions = optionFields.length ? JSON.parse(optionFields[0] as string) : {};
     const options = ingestionOptionsSchema.parse({
       ...rawOptions,
+      ...(examStylePresetValue !== undefined && rawOptions?.examStylePreset === undefined
+        ? { examStylePreset: examStylePresetValue }
+        : {}),
       multiFile: true,
     });
     return { files, options };

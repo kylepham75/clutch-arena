@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Sparkles,
   AlertOctagon,
+  AlertTriangle,
   Zap,
   RefreshCw,
   Target,
@@ -131,6 +132,15 @@ export function toPublishedHandout(note: ClutchNote | PublishedHandout): Publish
       ...formula,
       status: isNoisy ? undefined : formula.status,
       reviewReason: isNoisy ? undefined : formula.reviewReason,
+      ...(formula.pastExamHitCount !== undefined
+        ? { pastExamHitCount: formula.pastExamHitCount }
+        : {}),
+      ...(formula.examYieldTier !== undefined
+        ? { examYieldTier: formula.examYieldTier }
+        : {}),
+      ...(formula.examTrapNote !== undefined
+        ? { examTrapNote: formula.examTrapNote }
+        : {}),
     };
   }
 
@@ -140,6 +150,15 @@ export function toPublishedHandout(note: ClutchNote | PublishedHandout): Publish
       ...bullet,
       status: isNoisy ? undefined : bullet.status,
       reviewReason: isNoisy ? undefined : bullet.reviewReason,
+      ...(bullet.pastExamHitCount !== undefined
+        ? { pastExamHitCount: bullet.pastExamHitCount }
+        : {}),
+      ...(bullet.examYieldTier !== undefined
+        ? { examYieldTier: bullet.examYieldTier }
+        : {}),
+      ...(bullet.examTrapNote !== undefined
+        ? { examTrapNote: bullet.examTrapNote }
+        : {}),
     };
   }
 
@@ -153,6 +172,15 @@ export function toPublishedHandout(note: ClutchNote | PublishedHandout): Publish
           ...item,
           status: isNoisy ? undefined : item.status,
           reviewReason: isNoisy ? undefined : item.reviewReason,
+          ...(item.pastExamHitCount !== undefined
+            ? { pastExamHitCount: item.pastExamHitCount }
+            : {}),
+          ...(item.examYieldTier !== undefined
+            ? { examYieldTier: item.examYieldTier }
+            : {}),
+          ...(item.examTrapNote !== undefined
+            ? { examTrapNote: item.examTrapNote }
+            : {}),
         };
       }),
     };
@@ -269,6 +297,62 @@ export function ItemStatusChip({
   return null;
 }
 
+export function PastExamHitBadge({
+  hitCount,
+  yieldTier,
+}: {
+  hitCount?: number;
+  yieldTier?: string;
+}) {
+  const { t } = useLanguage();
+  const hasHitCount = typeof hitCount === "number" && hitCount > 0;
+  if (!hasHitCount && yieldTier !== "high") return null;
+
+  const label = hasHitCount
+    ? t.notes.pastExamHitBadge.replace("{n}", String(hitCount))
+    : t.notes.highYieldBadge;
+
+  return (
+    <span
+      data-testid="past-exam-hit-badge"
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-semibold bg-amber-50 text-amber-900 border border-amber-300 select-none"
+    >
+      <Target size={11} className="text-amber-700 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function ExamTrapCallout({
+  note,
+  compact = false,
+}: {
+  note?: string;
+  compact?: boolean;
+}) {
+  const { t } = useLanguage();
+  if (!note) return null;
+
+  return (
+    <div
+      data-testid="exam-trap-note"
+      className={`note-exam-trap-callout text-xs rounded-md font-sans flex items-start gap-1.5 text-amber-950 bg-amber-50/80 border border-amber-200/90 ${
+        compact ? "px-2 py-1 mt-1" : "px-2.5 py-1.5 my-2"
+      }`}
+    >
+      <AlertTriangle
+        size={compact ? 12 : 13}
+        className="mt-0.5 shrink-0 text-amber-700"
+        aria-hidden="true"
+      />
+      <div className="min-w-0 leading-relaxed">
+        <span className="font-semibold mr-1">{t.notes.examTrapPrefix}</span>
+        <MathText content={note} inline />
+      </div>
+    </div>
+  );
+}
+
 export function FormulaStatusBadge({ formula }: { formula: NoteFormula }) {
   const { t } = useLanguage();
   if (formula.status === "contradicted") {
@@ -383,11 +467,17 @@ export function FormulaBlock({
     formula.origin === "derived" ||
     Boolean(formula.derivedFrom && formula.derivedFrom.length > 0);
 
+  const showExamHitBadge = Boolean(
+    (formula.pastExamHitCount && formula.pastExamHitCount > 0) ||
+      formula.examYieldTier === "high",
+  );
+
   const hasStatusOrChip = Boolean(
     formula.slide ||
     formula.status === "verified" ||
     formula.status === "contradicted" ||
-    isDerived
+    isDerived ||
+    showExamHitBadge
   );
 
   const handleVerifyClick = async () => {
@@ -430,6 +520,10 @@ export function FormulaBlock({
           <div className="flex flex-wrap items-center gap-1.5 self-start">
             {formula.slide && <SlideChip slide={formula.slide} />}
             <FormulaStatusBadge formula={formula} />
+            <PastExamHitBadge
+              hitCount={formula.pastExamHitCount}
+              yieldTier={formula.examYieldTier}
+            />
             {onVerifyAndFixFormula && (
               <button
                 type="button"
@@ -511,6 +605,8 @@ export function FormulaBlock({
         </div>
       </div>
 
+      <ExamTrapCallout note={formula.examTrapNote} />
+
       {/* "Where:" vs. "Trong đó:" variable list */}
       {formula.variables && formula.variables.length > 0 && (
         <div className="mt-2.5 mb-3 text-sm sm:text-[15px] text-[#1f2937]">
@@ -570,6 +666,10 @@ function GroundedBulletList({ items }: { items: GroundedBullet[] }) {
           <div className="inline-flex flex-wrap items-center gap-1.5 align-middle mr-1.5">
             <SlideChip slide={bullet.slide} />
             <ItemStatusChip status={bullet.status} reviewReason={bullet.reviewReason} />
+            <PastExamHitBadge
+              hitCount={bullet.pastExamHitCount}
+              yieldTier={bullet.examYieldTier}
+            />
           </div>
           <span className="align-middle">
             <MathText content={bullet.text} inline />
@@ -580,6 +680,7 @@ function GroundedBulletList({ items }: { items: GroundedBullet[] }) {
               {bullet.reviewReason}
             </div>
           )}
+          <ExamTrapCallout note={bullet.examTrapNote} compact />
         </li>
       ))}
     </ul>

@@ -1,7 +1,8 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { generateQuestions } from "@/lib/ai/generate-questions";
+import { computeCalibratedFocusHash } from "./handler";
 import {
   getGenerationModel,
   estimateTokenCount,
@@ -344,41 +345,29 @@ export function createMultiIngestionHandler(
       }
 
       if (enforceTier && !isPaid) {
-        if (options.nightIndex === 2 || options.nightIndex === 3) {
-          return json(
-            {
-              ok: false,
-              requestId,
-              error: {
-                code: "NIGHT_PAYWALL_REQUIRED",
-                message:
-                  "Night 1 is free. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock Nights 2 & 3.",
-                nightIndex: options.nightIndex,
-                requiredTier: "cram_pass",
-              },
-            },
-            403,
-          );
-        }
+        const hasNightChunk =
+          options.nightIndex === 1 ||
+          options.nightIndex === 2 ||
+          options.nightIndex === 3;
 
-        if (options.nightIndex === 1) {
+        if (hasNightChunk) {
           if (fileCount > 4) {
             return json(
               {
                 ok: false,
                 requestId,
                 error: {
-                  code: "NIGHT_PAYWALL_REQUIRED",
+                  code: "TIER_UPGRADE_REQUIRED",
                   message:
-                    "Night 1 Free is capped at 4 weekly files. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to unlock up to 12 files across Nights 1–3.",
-                  nightIndex: 1,
+                    "Free Night chunks are capped at 4 files per chunk. Upgrade to a 7-Day Cram Pass, Squad 3-Pack, or Semester Pass to synthesize up to 12 files at once.",
+                  nightIndex: options.nightIndex,
                   requiredTier: "cram_pass",
                 },
               },
               403,
             );
           }
-        } else {
+        } else if (fileCount > 1) {
           return json(
             {
               ok: false,
@@ -394,10 +383,17 @@ export function createMultiIngestionHandler(
         }
       }
 
-      const isNight1Free = enforceTier && !isPaid && options.nightIndex === 1;
-      const effectiveQuestionCount = isNight1Free
+      const isUnpaidNightChunk =
+        enforceTier &&
+        !isPaid &&
+        (options.nightIndex === 1 ||
+          options.nightIndex === 2 ||
+          options.nightIndex === 3);
+      const effectiveQuestionCount = isUnpaidNightChunk
         ? Math.min(options.questionCount, 10)
-        : options.questionCount;
+        : enforceTier && !isPaid
+          ? Math.min(options.questionCount, 15)
+          : options.questionCount;
 
       if (options.operation === "generate") {
         checkConfiguration();
@@ -549,10 +545,11 @@ export function createMultiIngestionHandler(
           pageCount: compositeDocument.pageCount,
           imageHashes: compositeDocument.imageHashes,
         });
-      const normalizedFocus = (options.focus || "").trim().toLowerCase();
-      const focusHash = normalizedFocus
-        ? createHash("sha256").update(normalizedFocus).digest("hex").slice(0, 16)
-        : "";
+      const focusHash = computeCalibratedFocusHash(
+        options.focus,
+        compositeDocument.pastExamSources,
+        options.examStylePreset,
+      );
 
       const reservedCostUsd =
         auth.tier === "guest" || auth.tier === "contender" ? 0.02 : 0.035;

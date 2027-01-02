@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import sitemap from "@/app/sitemap";
 import robots from "@/app/robots";
 import fs from "node:fs";
@@ -34,14 +35,15 @@ const pricingMetadata = loadPricingPageMetadata();
 
 describe("Metadata and SEO configuration", () => {
   describe("sitemap()", () => {
-    it("returns expected public routes with priorities and change frequencies", () => {
-      const items = sitemap();
+    it("returns expected public routes with priorities and change frequencies", async () => {
+      const items = await sitemap();
       const urls = items.map((item) => item.url);
 
       expect(urls.some((url) => url.endsWith("/"))).toBe(true);
       expect(urls.some((url) => url.endsWith("/pricing"))).toBe(true);
       expect(urls.some((url) => url.endsWith("/terms"))).toBe(true);
       expect(urls.some((url) => url.endsWith("/privacy"))).toBe(true);
+      expect(urls.some((url) => url.endsWith("/vault"))).toBe(true);
 
       const rootItem = items.find((item) => item.url.endsWith("/"));
       expect(rootItem?.priority).toBe(1.0);
@@ -74,6 +76,9 @@ describe("Metadata and SEO configuration", () => {
       expect(rules.allow).toContain("/");
       expect(rules.allow).toContain("/terms");
       expect(rules.allow).toContain("/privacy");
+      expect(rules.allow).toContain("/vault");
+      expect(rules.allow).toContain("/vault/");
+      expect(rules.allow).toContain("/kit/");
 
       expect(config.sitemap).toMatch(/\/sitemap\.xml$/);
     });

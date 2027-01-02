@@ -21,6 +21,7 @@ import {
   Pause,
   Play,
   ShieldCheck,
+  Sparkles,
   Target,
   Trophy,
   Users,
@@ -51,6 +52,7 @@ import { ExamCramFlow } from "./exam-cram-flow";
 import { DocumentViewer } from "@/components/workspace/document-viewer";
 import { CoachPanel } from "@/components/workspace/coach-panel";
 import { SurvivalNightUpload } from "@/components/workspace/survival-night-upload";
+import { FeaturedSampleKits } from "@/components/workspace/featured-sample-kits";
 import { LibraryDialog } from "@/components/workspace/library-dialog";
 import { PackShareDialog } from "@/components/workspace/pack-share-dialog";
 import { FlashcardReview } from "@/components/quiz/flashcard-review";
@@ -819,11 +821,16 @@ export function SoloEngine({
     [document],
   );
 
+  const coachDocument = useMemo(
+    () => document || (pack ? documentFromPack(pack, pack.title) : null),
+    [document, pack],
+  );
+
   const handleExplainMissWithCoach = useCallback(() => {
     if (!current || !attempt || !pack) return;
     const meta = pack.metadata[current.id];
     const sourceBlock = findSourceBlockByCitation(
-      document?.sources,
+      coachDocument?.sources,
       meta?.citation,
       meta?.rule || current.question,
     );
@@ -835,12 +842,57 @@ export function SoloEngine({
       correctIndex: current.correctIndex,
       selected: attempt.selected,
       explanation: current.explanation,
-      topic: meta?.topic || "Concept Review",
+      topic: meta?.topic || t.run.conceptReviewFallback,
       rule: meta?.rule || current.explanation,
       sourceId: sourceBlock?.id,
       excerpt: meta?.citation || (sourceBlock ? sourceBlock.text.slice(0, 300) : undefined),
     });
-  }, [current, attempt, pack, document, handleAskCoach]);
+  }, [current, attempt, pack, coachDocument, t.run.conceptReviewFallback, handleAskCoach]);
+
+  const handleExplainMathStepsWithCoach = useCallback(() => {
+    if (!current || !attempt || !pack) return;
+    const meta = pack.metadata[current.id];
+    const sourceBlock = findSourceBlockByCitation(
+      coachDocument?.sources,
+      meta?.citation,
+      meta?.rule || current.question,
+    );
+    const baseRule = meta?.rule || current.explanation;
+    const stepPromptPrefix =
+      language === "vi"
+        ? "Giải thích từng bước tính toán và logic cho câu hỏi này dựa trên nguồn: "
+        : "Explain the step-by-step calculation and logic grounded in the source blocks: ";
+    const seededRule = `${stepPromptPrefix}${baseRule}`.slice(0, 500);
+    const seededExcerpt = (
+      meta?.citation || (sourceBlock ? sourceBlock.text.slice(0, 300) : "")
+    ).slice(0, 1000);
+
+    handleAskCoach({
+      type: "explain",
+      question: current.question.slice(0, 2000),
+      options: current.options.map((opt) => opt.slice(0, 500)) as [
+        string,
+        string,
+        string,
+        string,
+      ],
+      correctIndex: current.correctIndex,
+      selected: attempt.selected,
+      explanation: current.explanation.slice(0, 2000),
+      topic: (meta?.topic || t.run.conceptReviewFallback).slice(0, 120),
+      rule: seededRule,
+      ...(sourceBlock?.id ? { sourceId: sourceBlock.id.slice(0, 100) } : {}),
+      ...(seededExcerpt ? { excerpt: seededExcerpt } : {}),
+    });
+  }, [
+    current,
+    attempt,
+    pack,
+    coachDocument,
+    language,
+    t.run.conceptReviewFallback,
+    handleAskCoach,
+  ]);
 
   const handleVerifyAndFixQuestion = useCallback(async () => {
     if (!current || !pack) return;
@@ -1032,6 +1084,14 @@ export function SoloEngine({
   const handleHostArena = useCallback(
     (targetPack: StudyPack) => {
       setPack(targetPack);
+      try {
+        window.sessionStorage.setItem(
+          "clutch:arena_preset_pack:v1",
+          JSON.stringify(targetPack),
+        );
+      } catch {
+        // Ignore storage errors (private mode / quota)
+      }
       setLibraryOpen(false);
       router.push("/arena");
     },
@@ -1431,6 +1491,8 @@ export function SoloEngine({
                               onDocumentPreviewed={handleDocumentPreviewed}
                             />
                           </div>
+
+                          <FeaturedSampleKits />
 
                           {!pack ? (
                             <section className="setup-card surface empty-study-card">
@@ -2025,6 +2087,18 @@ export function SoloEngine({
                         </button>
                       </div>
                     )}
+                    {current && pack?.metadata[current.id]?.isPastExamClone && (
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <span
+                          data-testid="past-exam-clone-badge"
+                          title={pack.metadata[current.id]?.sourceExamPattern || undefined}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800"
+                        >
+                          <Flame size={11} className="text-amber-600 shrink-0" aria-hidden="true" />
+                          <span>{t.run.pastExamCloneBadge}</span>
+                        </span>
+                      </div>
+                    )}
                     <AnimatePresence mode="wait">
                       {current && (
                         <QuestionCard
@@ -2041,31 +2115,46 @@ export function SoloEngine({
                       )}
                     </AnimatePresence>
                     {attempt && current && (
-                      <FeedbackCard
-                        key={`feedback-${state.index}`}
-                        attempt={attempt}
-                        explanation={current.explanation}
-                        metadata={pack ? pack.metadata[current.id] : undefined}
-                        unlockAt={state.unlockAt}
-                        last={
-                          (!state.noLives && state.lives === 0) ||
-                          state.index + 1 === state.queue.length
-                        }
-                        onNext={next}
-                        onAskCoach={handleExplainMissWithCoach}
-                        onCitationClick={handleCitationClick}
-                        onVerifyAndFix={handleVerifyAndFixQuestion}
-                        onReportCitation={() => {
-                          const meta = pack?.metadata[current.id];
-                          setFeedbackSeed({
-                            category: "citation_mismatch",
-                            questionId: current.id,
-                            citation: meta?.citation,
-                            slideContext: [meta?.chapter, meta?.topic, meta?.rule].filter(Boolean).join(" • ") || undefined,
-                          });
-                          setFeedbackOpen(true);
-                        }}
-                      />
+                      <>
+                        <FeedbackCard
+                          key={`feedback-${state.index}`}
+                          attempt={attempt}
+                          explanation={current.explanation}
+                          metadata={pack ? pack.metadata[current.id] : undefined}
+                          unlockAt={state.unlockAt}
+                          last={
+                            (!state.noLives && state.lives === 0) ||
+                            state.index + 1 === state.queue.length
+                          }
+                          onNext={next}
+                          onAskCoach={handleExplainMissWithCoach}
+                          onCitationClick={handleCitationClick}
+                          onVerifyAndFix={handleVerifyAndFixQuestion}
+                          onReportCitation={() => {
+                            const meta = pack?.metadata[current.id];
+                            setFeedbackSeed({
+                              category: "citation_mismatch",
+                              questionId: current.id,
+                              citation: meta?.citation,
+                              slideContext: [meta?.chapter, meta?.topic, meta?.rule].filter(Boolean).join(" • ") || undefined,
+                            });
+                            setFeedbackOpen(true);
+                          }}
+                        />
+                        <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="explain-math-steps-btn"
+                            onClick={handleExplainMathStepsWithCoach}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-950 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200 dark:hover:bg-amber-900/50 cursor-pointer"
+                          >
+                            <Sparkles size={13} className="text-amber-600 shrink-0" aria-hidden="true" />
+                            <span>{t.run.explainMathStepsBtn}</span>
+                          </Button>
+                        </div>
+                      </>
                     )}
                   </div>
                   <div className="keyboard-footer">
@@ -2419,7 +2508,7 @@ export function SoloEngine({
               <div className="flex-1 overflow-y-auto p-3 sm:p-4">
                 <CoachPanel
                   key={coachDebriefRunId || "coach-general"}
-                  document={document}
+                  document={coachDocument}
                   activeFocus={coachFocus}
                   debriefRunId={coachDebriefRunId}
                   onClearFocus={() => setCoachFocus(null)}

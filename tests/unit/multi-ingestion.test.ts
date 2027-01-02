@@ -8,6 +8,7 @@ import {
   partitionFilesForNightChunk,
   validateNightChunkBudget,
 } from "@/lib/ingestion/multi-handler";
+import { createIngestionHandler } from "@/lib/ingestion/handler";
 import { ingestionOptionsSchema } from "@/lib/schemas/ingestion";
 import {
   resetQuotaLedgersForTests,
@@ -1103,5 +1104,169 @@ describe("chunked cram night ingestion helpers & schema", () => {
       courseId: "x".repeat(121),
     });
     expect(invalidCourseId.success).toBe(false);
+  });
+});
+
+describe("pastExamSources & examStylePreset cache isolation in handler and multi-handler", () => {
+  it("folds pastExamSources and examStylePreset into focusHash in multi-handler without colliding with slide-only cache entries", async () => {
+    const generate = vi.fn().mockResolvedValue(mockResult);
+    const getDeckCache = vi.fn().mockResolvedValue(null);
+    const setDeckCache = vi.fn().mockResolvedValue({});
+    const quotaReservation = vi.fn().mockResolvedValue({
+      allowed: true,
+      reserved: true,
+      cacheHit: false,
+      creditConsumed: true,
+      isRegeneration: false,
+      creditsUsed: 1,
+      creditsLimit: 10,
+      dailyBurstUsed: 1,
+      dailyBurstLimit: 10,
+      cogsStatus: {} as any,
+      ledger: {} as any,
+    });
+    const recordCogs = vi.fn().mockResolvedValue({ ledger: {} as any, cogsStatus: {} as any });
+
+    const handler = createMultiIngestionHandler({
+      verifyAuth: vi.fn().mockResolvedValue({
+        authenticated: true,
+        user: { id: "multi-calibration-user" },
+        tier: "contender" as const,
+      }),
+      generate,
+      checkConfiguration: () => {},
+      getDeckCache,
+      setDeckCache,
+      quotaReservation,
+      recordCogs,
+    });
+
+    const basePayload = {
+      fileName: "WACC_Slides.pdf",
+      format: "pdf",
+      fileCount: 2,
+      sources: [{ id: "slide-1", label: "Slide 1", text: studyText }],
+    };
+
+    const slideOnlyRes = await handler(
+      new Request("http://localhost:3000/api/ingest/multi", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...basePayload,
+          options: { operation: "generate", questionCount: 10, nightIndex: 2 },
+        }),
+      }),
+    );
+    expect(slideOnlyRes.status).toBe(200);
+    expect(setDeckCache).toHaveBeenCalledTimes(1);
+    const slideOnlyHash = setDeckCache.mock.calls[0][0].focusHash;
+    expect(slideOnlyHash).toBe("");
+
+    const calibratedRes = await handler(
+      new Request("http://localhost:3000/api/ingest/multi", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...basePayload,
+          pastExamSources: [
+            {
+              id: "exam-1",
+              label: "Past Final",
+              text: "Calculate after-tax WACC with debt tax shield.",
+            },
+          ],
+          options: {
+            operation: "generate",
+            questionCount: 10,
+            nightIndex: 2,
+            examStylePreset: "calculation_heavy",
+          },
+        }),
+      }),
+    );
+    expect(calibratedRes.status).toBe(200);
+    expect(setDeckCache).toHaveBeenCalledTimes(2);
+    const calibratedLookupHash = getDeckCache.mock.calls[1][0].focusHash;
+    const calibratedStoreHash = setDeckCache.mock.calls[1][0].focusHash;
+    expect(calibratedLookupHash).toMatch(/^[a-f0-9]{16}$/);
+    expect(calibratedLookupHash).toBe(calibratedStoreHash);
+    expect(calibratedStoreHash).not.toBe(slideOnlyHash);
+  });
+
+  it("folds pastExamSources and examStylePreset into focusHash in single-doc handler", async () => {
+    const generate = vi.fn().mockResolvedValue(mockResult);
+    const getDeckCache = vi.fn().mockResolvedValue(null);
+    const setDeckCache = vi.fn().mockResolvedValue({});
+    const quotaReservation = vi.fn().mockResolvedValue({
+      allowed: true,
+      reserved: true,
+      cacheHit: false,
+      creditConsumed: true,
+      isRegeneration: false,
+      creditsUsed: 1,
+      creditsLimit: 10,
+      dailyBurstUsed: 1,
+      dailyBurstLimit: 10,
+      cogsStatus: {} as any,
+      ledger: {} as any,
+    });
+    const recordCogs = vi.fn().mockResolvedValue({ ledger: {} as any, cogsStatus: {} as any });
+
+    const handler = createIngestionHandler({
+      verifyAuth: vi.fn().mockResolvedValue({
+        authenticated: true,
+        user: { id: "single-calibration-user" },
+        tier: "contender" as const,
+      }),
+      generate,
+      checkConfiguration: () => {},
+      getDeckCache,
+      setDeckCache,
+      quotaReservation,
+      recordCogs,
+    });
+
+    const basePayload = {
+      fileName: "CAPM.pdf",
+      format: "pdf",
+      fileCount: 1,
+      sources: [{ id: "slide-1", label: "Slide 1", text: studyText }],
+    };
+
+    const resSlide = await handler(
+      new Request("http://localhost:3000/api/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...basePayload,
+          options: { operation: "generate", questionCount: 10 },
+        }),
+      }),
+    );
+    expect(resSlide.status).toBe(200);
+    expect(setDeckCache.mock.calls[0][0].focusHash).toBe("");
+
+    const resPreset = await handler(
+      new Request("http://localhost:3000/api/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...basePayload,
+          pastExamSources: [
+            { id: "exam-1", label: "Quiz 2", text: "Identify systematic risk vs idiosyncratic risk trap." },
+          ],
+          options: {
+            operation: "generate",
+            questionCount: 10,
+            examStylePreset: "conceptual_traps",
+          },
+        }),
+      }),
+    );
+    expect(resPreset.status).toBe(200);
+    const presetHash = setDeckCache.mock.calls[1][0].focusHash;
+    expect(presetHash).toMatch(/^[a-f0-9]{16}$/);
+    expect(getDeckCache.mock.calls[1][0].focusHash).toBe(presetHash);
   });
 });

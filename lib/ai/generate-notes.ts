@@ -27,7 +27,11 @@ import {
   synthesisSchema,
   extractionSchema,
 } from "@/lib/schemas/notes";
-import type { SourceBlock } from "@/lib/schemas/ingestion";
+import type { ExamStylePreset, SourceBlock } from "@/lib/schemas/ingestion";
+import {
+  buildCompactPastExamFocusHint,
+  calibrateNoteAgainstPastExams,
+} from "@/lib/notes/past-exam-calibration";
 import type {
   OcrTranscribedEquation,
   OmmlTranscribedEquation,
@@ -287,6 +291,8 @@ export interface GenerateClutchNoteOptions {
   fileName: string;
   slideCount: number;
   sources: SourceBlock[];
+  pastExamSources?: SourceBlock[];
+  examStylePreset?: ExamStylePreset;
   focus?: string;
   tier?: string;
   isShortNote?: boolean;
@@ -2199,6 +2205,22 @@ export async function compileClutchNoteV2(
   // Step 3: Plan Document Blueprint
   const isShortNote = isFreeTier || Boolean(options.isShortNote);
   const totalSlideCount = options.slideCount || options.sources.length || 1;
+  const examFocusHint =
+    options.pastExamSources?.length || options.examStylePreset
+      ? buildCompactPastExamFocusHint(
+          options.pastExamSources,
+          options.examStylePreset,
+        )
+      : "";
+  const baseFocus = options.focus?.trim() || "";
+  const plannerFocus = examFocusHint
+    ? baseFocus
+      ? `${baseFocus.slice(0, Math.max(120, 300 - examFocusHint.length - 3))} | ${examFocusHint}`.slice(
+          0,
+          300,
+        )
+      : examFocusHint
+    : options.focus;
 
   const blueprint = await planDocumentBlueprint({
     fileName: options.fileName,
@@ -2207,7 +2229,7 @@ export async function compileClutchNoteV2(
     planningSignalSlides: triageResult.planningSignalSlides,
     acceptedFormulas: adjudication.acceptedFormulas,
     atoms: triageResult.extractedAtoms,
-    focus: options.focus,
+    focus: plannerFocus,
     isShortNote,
     model: plannerModel,
     fallbackModels: plannerFallbackModels,
@@ -2246,7 +2268,7 @@ export async function compileClutchNoteV2(
   });
 
   // Step 5: Compile Note Document
-  const compiledOutput = compileNoteDocument({
+  let compiledOutput = compileNoteDocument({
     fileName: options.fileName,
     blueprint,
     sectionDrafts,
@@ -2257,6 +2279,21 @@ export async function compileClutchNoteV2(
     excludedCandidates: adjudication.excludedCandidates,
     totalSlideCount,
   });
+
+  if (options.pastExamSources?.length) {
+    const calibratedNote = calibrateNoteAgainstPastExams(
+      compiledOutput.clutchNote,
+      options.pastExamSources,
+    );
+    compiledOutput = {
+      ...compiledOutput,
+      clutchNote: calibratedNote,
+      publishedHandout: {
+        ...compiledOutput.publishedHandout,
+        sections: calibratedNote.sections,
+      },
+    };
+  }
 
   if (options.onTelemetry) {
     options.onTelemetry({
@@ -2442,14 +2479,30 @@ export async function generateClutchNote(
     }
 
     const effectiveCompiled = gateResult.compiledOutput ?? compiledOutput;
-    const finalNote: ClutchNote = {
+    const uncalibratedNote: ClutchNote = {
       ...effectiveCompiled.clutchNote,
       sections: gateResult.sections,
       verification: gateResult.verification,
     };
+    const finalNote = calibrateNoteAgainstPastExams(
+      uncalibratedNote,
+      options.pastExamSources,
+    );
     finalNote.rawMarkdown = buildMarkdownNote(finalNote);
 
-    options.onCompiledHandout?.(effectiveCompiled);
+    const finalCompiled: CompiledNoteOutput = options.pastExamSources?.length
+      ? {
+          ...effectiveCompiled,
+          clutchNote: finalNote,
+          publishedHandout: {
+            ...effectiveCompiled.publishedHandout,
+            sections: finalNote.sections,
+            rawMarkdown: finalNote.rawMarkdown,
+          },
+        }
+      : effectiveCompiled;
+
+    options.onCompiledHandout?.(finalCompiled);
 
     if (options.onTelemetry) {
       options.onTelemetry({
@@ -2541,6 +2594,8 @@ export async function generateClutchNote(
     formulaLedger: ledger,
     extractedClaims,
     isShortNote,
+    pastExamSources: options.pastExamSources,
+    examStylePreset: options.examStylePreset,
   });
 
   const primaryMaxTokens = 32_768;
@@ -2967,7 +3022,7 @@ export async function generateClutchNote(
     }
   }
 
-  const finalNote: ClutchNote = {
+  const uncalibratedNote: ClutchNote = {
     id: noteId,
     title: sanitizeUniversalText((meta.title || "").trim()),
     subject: sanitizeUniversalText((meta.subject || "").trim()),
@@ -2983,6 +3038,10 @@ export async function generateClutchNote(
     verification: gateResult.verification,
   };
 
+  const finalNote = calibrateNoteAgainstPastExams(
+    uncalibratedNote,
+    options.pastExamSources,
+  );
   finalNote.rawMarkdown = buildMarkdownNote(finalNote);
 
   if (options.onTelemetry) {

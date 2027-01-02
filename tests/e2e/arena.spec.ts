@@ -196,12 +196,12 @@ test.describe("Study Arena — Multiplayer E2E", () => {
   }) => {
     await page.goto("/solo");
 
-    // Click Study Arena tab in sidebar
-    await page.getByRole("button", { name: /Study Arena/i }).click();
+    // Click Arena link in sidebar
+    await page.getByRole("link", { name: /Live \/arena Multiplayer/i }).click();
 
     // Verify Arena view is rendered
-    await expect(page.getByRole("heading", { name: "Study Arena" })).toBeVisible();
-    await expect(page.getByText("Arena live")).toBeVisible();
+    await expect(page).toHaveURL(/\/arena/);
+    await expect(page.getByText("MULTIPLAYER STUDY ARENA")).toBeVisible();
     await expect(page.getByRole("button", { name: "Launch Arena Room" })).toBeVisible();
   });
 });

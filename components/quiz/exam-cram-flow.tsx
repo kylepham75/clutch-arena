@@ -8,7 +8,6 @@ import {
   FileSpreadsheet,
   FileText,
   Flame,
-  Lock,
   ShieldCheck,
   Target,
   Timer,
@@ -133,10 +132,6 @@ export function ExamCramFlow({
   };
 
   const handleStageClick = (stageId: CramStageId) => {
-    if (!hasPaidAccess && stageId !== "night1_triage") {
-      onUpgradeClick?.(t.cramFlow.nightLockedReason);
-      return;
-    }
     if (!hasPack) {
       onUploadSlides();
       return;
@@ -144,6 +139,16 @@ export function ExamCramFlow({
     if (stageId === "night1_triage") onStartNight1Diagnostic();
     else if (stageId === "night2_weak_spots") onStartNight2WeakSpots();
     else onStartNight3MockFinal();
+  };
+
+  const handleExportCheatSheetClick = () => {
+    if (!hasPaidAccess) {
+      if (onUpgradeClick) {
+        onUpgradeClick();
+        return;
+      }
+    }
+    onExportCheatSheet();
   };
 
   const primaryAction = (() => {
@@ -188,7 +193,7 @@ export function ExamCramFlow({
           onClick: onStartNight3MockFinal,
           icon: <Timer size={16} />,
           secondaryLabel: t.cramFlow.secondaryExportPdf,
-          secondaryOnClick: onExportCheatSheet,
+          secondaryOnClick: handleExportCheatSheetClick,
           secondaryIcon: <FileText size={15} />,
         };
       case "review_cheat_sheet":
@@ -196,7 +201,7 @@ export function ExamCramFlow({
         return {
           label: t.cramFlow.ctaReady,
           desc: t.cramFlow.ctaReadyDesc,
-          onClick: onExportCheatSheet,
+          onClick: handleExportCheatSheetClick,
           icon: <FileText size={16} />,
           secondaryLabel: t.cramFlow.ctaNight3,
           secondaryOnClick: onStartNight3MockFinal,
@@ -381,7 +386,6 @@ export function ExamCramFlow({
           const isCurrent = stage.status === "current";
           const isDone = stage.status === "done";
           const isNight1 = stage.id === "night1_triage";
-          const isLocked = !hasPaidAccess && !isNight1;
           return (
             <button
               key={stage.id}
@@ -420,23 +424,6 @@ export function ExamCramFlow({
                   <span className="truncate">{meta.title}</span>
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {!hasPaidAccess && isNight1 && (
-                    <span
-                      className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200"
-                      data-testid="cram-night-free-badge"
-                    >
-                      {t.cramFlow.nightFreeBadge}
-                    </span>
-                  )}
-                  {isLocked && (
-                    <span
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#f3f5ee] text-[#5d6754] border border-[#e2e5dc]"
-                      data-testid={`cram-night-locked-badge-${stage.id}`}
-                    >
-                      <Lock size={10} aria-hidden="true" />
-                      <span>{t.cramFlow.nightLockedBadge}</span>
-                    </span>
-                  )}
                   <span className="text-[11px] font-mono tabular-nums font-medium text-[#5d6754]">
                     {stage.progressPct}%
                   </span>

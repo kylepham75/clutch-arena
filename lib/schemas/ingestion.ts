@@ -5,6 +5,13 @@ import {
 } from "@/lib/ingestion/limits";
 import { isPrototypePollutionKey, type StudyPack } from "./question";
 
+export const examStylePresetSchema = z.enum([
+  "calculation_heavy",
+  "conceptual_traps",
+  "balanced_mixed",
+]);
+export type ExamStylePreset = z.infer<typeof examStylePresetSchema>;
+
 export const ingestionOptionsSchema = z
   .object({
     operation: z.enum(["preview", "generate"]).default("generate"),
@@ -17,6 +24,7 @@ export const ingestionOptionsSchema = z
     rescanPages: z.array(z.number().int().min(1).max(150)).max(150).optional(),
     courseId: z.string().trim().max(120).optional(),
     nightIndex: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    examStylePreset: examStylePresetSchema.optional(),
   })
   .strict();
 export type IngestionOptions = z.infer<typeof ingestionOptionsSchema>;
@@ -42,6 +50,7 @@ export const preExtractedIngestionSchema = z
     format: z.enum(["pdf", "pptx", "txt", "mixed"]).default("pdf"),
     fileCount: z.number().int().min(1).max(12).default(1),
     sources: z.array(sourceBlockSchema).min(1).max(MAX_MULTI_PDF_PAGES),
+    pastExamSources: z.array(sourceBlockSchema).max(150).optional(),
     pageCount: z.number().int().min(1).max(MAX_MULTI_PDF_PAGES).nullable().optional(),
     warnings: z.array(z.string().max(300)).max(20).default([]),
     fileSha256: z
@@ -83,6 +92,7 @@ export type ParsedDocument = {
   fileName: string;
   format: "pdf" | "docx" | "txt" | "pptx" | "mixed";
   sources: SourceBlock[];
+  pastExamSources?: SourceBlock[];
   characterCount: number;
   pageCount: number | null;
   warnings: string[];

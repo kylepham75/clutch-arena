@@ -315,7 +315,7 @@ describe("JSON ingestion security & Night 1 guardrails", () => {
     const res = await handler(req);
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error?.code).toBe("NIGHT_PAYWALL_REQUIRED");
+    expect(body.error?.code).toBe("TIER_UPGRADE_REQUIRED");
   });
 
   it("forces maxAutoOcrBudgetUsd: 0 for unpaid binary uploads before OCR reservation", async () => {

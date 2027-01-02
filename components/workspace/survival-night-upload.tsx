@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useMemo, useRef } from "react";
-import { useDropzone } from "react-dropzone";
+import { useDropzone, type FileRejection } from "react-dropzone";
 import {
   UploadCloud,
   Zap,
@@ -11,7 +11,9 @@ import {
   X,
   Sparkles,
   Loader2,
-  Lock,
+  ChevronDown,
+  ChevronUp,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/context";
@@ -37,6 +39,7 @@ import { formatRejectionError } from "@/lib/utils/format-upload-error";
 import type { StudyPack } from "@/lib/schemas/question";
 import type { ClutchNote, PublishedHandout } from "@/lib/schemas/notes";
 import type {
+  ExamStylePreset,
   ParsedDocument,
   GenerationResult,
   IngestionOptions,
@@ -47,6 +50,9 @@ const MAX_COMBINED_NOTES_CHARS = 120_000;
 const MAX_COMBINED_QUIZ_CHARS = 180_000;
 const MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024;
 const MULTIPART_FALLBACK_MAX_BYTES = 4.2 * 1024 * 1024;
+const MAX_COURSE_SLIDE_FILES = 12;
+const MAX_PAST_EXAM_FILES = 3;
+const MAX_PAST_EXAM_BLOCKS = 150;
 
 interface ExtractedNightPayload {
   fileName: string;
@@ -155,6 +161,13 @@ export function SurvivalNightUpload({
   const [examDateIso] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dropError, setDropError] = useState<string | null>(null);
+  const [pastExamOpen, setPastExamOpen] = useState(false);
+  const [pastExamFiles, setPastExamFiles] = useState<File[]>([]);
+  const [pastExamSources, setPastExamSources] = useState<SourceBlock[]>([]);
+  const [pastExamExtracting, setPastExamExtracting] = useState(false);
+  const [pastExamError, setPastExamError] = useState<string | null>(null);
+  const [examStylePreset, setExamStylePreset] =
+    useState<ExamStylePreset>("balanced_mixed");
   const [pricingOpen, setPricingOpen] = useState(false);
   const [pricingReason, setPricingReason] = useState<string | null>(null);
 
@@ -169,8 +182,15 @@ export function SurvivalNightUpload({
   const abortControllersRef = useRef<
     Partial<Record<NightIndex, AbortController>>
   >({});
+  const pastExamFilesRef = useRef<File[]>([]);
+  const pastExamAbortRef = useRef<AbortController | null>(null);
+  const pastExamCacheRef = useRef<{
+    files: File[];
+    promise: Promise<SourceBlock[]>;
+    sources: SourceBlock[] | null;
+  } | null>(null);
 
-  const maxFilesAllowed = Math.max(1, Math.min(12, limits.maxFilesPerUpload));
+  const maxFilesAllowed = MAX_COURSE_SLIDE_FILES;
   const nightBuckets = useMemo(() => splitFilesIntoThreeNights(files), [files]);
 
   const ensureCourseSaved = useCallback(
@@ -231,26 +251,17 @@ export function SurvivalNightUpload({
           (f) => !existingKeys.has(`${f.name}-${f.size}`),
         );
         const combined = [...prev, ...fresh];
-        if (combined.length > maxFilesAllowed && limits.maxFilesPerUpload <= 1) {
-          setPricingReason(t.cramFlow.freeTierSingleFileHint);
-          setPricingOpen(true);
-        }
         return combined.slice(0, maxFilesAllowed);
       });
     },
-    [
-      limits.maxFilesPerUpload,
-      maxFilesAllowed,
-      t.cramFlow.freeTierSingleFileHint,
-      t.cramFlow.unifiedFileTooLargeSingle,
-    ],
+    [maxFilesAllowed, t.cramFlow.unifiedFileTooLargeSingle],
   );
 
   const { getRootProps, getInputProps, isDragActive, fileRejections } =
     useDropzone({
       onDrop,
       maxFiles: maxFilesAllowed,
-      multiple: maxFilesAllowed > 1,
+      multiple: true,
       maxSize: MAX_SINGLE_FILE_BYTES,
       accept: {
         "application/pdf": [".pdf"],
@@ -318,6 +329,247 @@ export function SurvivalNightUpload({
       }
     },
     [t.cramFlow, t.notes.errInvalidFileType],
+  );
+
+  const syncPastExamFilesAndExtract = useCallback(
+    (nextFiles: File[]) => {
+      pastExamAbortRef.current?.abort();
+      pastExamFilesRef.current = nextFiles;
+      setPastExamFiles(nextFiles);
+      pastExamCacheRef.current = null;
+      setPastExamSources([]);
+      setPastExamError(null);
+
+      if (nextFiles.length === 0) {
+        setPastExamExtracting(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      pastExamAbortRef.current = controller;
+      setPastExamExtracting(true);
+
+      const promise = (async (): Promise<SourceBlock[]> => {
+        try {
+          const blocks: SourceBlock[] = [];
+          let totalChars = 0;
+
+          for (let fileIdx = 0; fileIdx < nextFiles.length; fileIdx++) {
+            controller.signal.throwIfAborted();
+            const pastExamFile = nextFiles[fileIdx];
+            const deck = await extractSlidesInBrowser(
+              pastExamFile,
+              controller.signal,
+            );
+            const cleanDocName =
+              deck.fileName.replace(/\.[^/.]+$/, "").trim() || "Exam";
+
+            for (const src of deck.sources) {
+              const cleanText = src.text.trim();
+              if (!cleanText) continue;
+
+              const blockId = `exam-${fileIdx + 1}-${src.id}`.slice(0, 120);
+              const blockLabel = `${cleanDocName} · ${src.label}`.slice(0, 80);
+              blocks.push({
+                id: blockId,
+                label: blockLabel,
+                text: cleanText,
+              });
+              totalChars += cleanText.length;
+
+              if (blocks.length > MAX_PAST_EXAM_BLOCKS) {
+                throw new ClientSlideExtractionError(
+                  "TOO_MANY_PAGES",
+                  t.cramFlow.pastExamTooManyPagesError,
+                  true,
+                );
+              }
+              if (totalChars > MAX_COMBINED_NOTES_CHARS) {
+                throw new ClientSlideExtractionError(
+                  "TOO_MUCH_TEXT",
+                  t.cramFlow.unifiedExtractedTooLarge,
+                  true,
+                );
+              }
+            }
+          }
+
+          if (controller.signal.aborted) return [];
+          setPastExamSources(blocks);
+          if (pastExamCacheRef.current?.files === nextFiles) {
+            pastExamCacheRef.current.sources = blocks;
+          }
+          return blocks;
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === "AbortError") {
+            return [];
+          }
+          const rawMessage =
+            err instanceof ClientSlideExtractionError
+              ? err.code === "TOO_MANY_PAGES"
+                ? t.cramFlow.pastExamTooManyPagesError
+                : mapSlideExtractionError(err)
+              : err instanceof Error
+                ? err.message
+                : t.cramFlow.unifiedErrorFallback;
+          const code =
+            err instanceof ClientSlideExtractionError
+              ? err.code
+              : "extraction-failed";
+          setPastExamSources([]);
+          setPastExamError(
+            formatRejectionError(
+              { code, message: rawMessage },
+              t.cramFlow.unifiedErrorFallback,
+            ),
+          );
+          return [];
+        } finally {
+          if (!controller.signal.aborted) {
+            setPastExamExtracting(false);
+          }
+        }
+      })();
+
+      pastExamCacheRef.current = {
+        files: nextFiles,
+        promise,
+        sources: null,
+      };
+    },
+    [
+      mapSlideExtractionError,
+      t.cramFlow.pastExamTooManyPagesError,
+      t.cramFlow.unifiedErrorFallback,
+      t.cramFlow.unifiedExtractedTooLarge,
+    ],
+  );
+
+  const onPastExamDrop = useCallback(
+    (acceptedFiles: File[]) => {
+      if (!acceptedFiles || acceptedFiles.length === 0) return;
+
+      const oversized = acceptedFiles.some(
+        (f) => f.size > MAX_SINGLE_FILE_BYTES,
+      );
+      if (oversized) {
+        setPastExamError(
+          formatRejectionError(
+            {
+              code: "file-too-large",
+              message: `File is larger than ${MAX_SINGLE_FILE_BYTES} bytes`,
+            },
+            t.cramFlow.unifiedFileTooLargeSingle,
+          ),
+        );
+        return;
+      }
+
+      const invalidType = acceptedFiles.some(
+        (f) => !/\.(pdf|pptx)$/i.test(f.name),
+      );
+      if (invalidType) {
+        setPastExamError(
+          formatRejectionError(
+            {
+              code: "file-invalid-type",
+              message: t.cramFlow.pastExamInvalidTypeError,
+            },
+            t.cramFlow.pastExamInvalidTypeError,
+          ),
+        );
+        return;
+      }
+
+      const prevFiles = pastExamFilesRef.current;
+      const existingKeys = new Set(prevFiles.map((f) => `${f.name}-${f.size}`));
+      const fresh = acceptedFiles.filter(
+        (f) => !existingKeys.has(`${f.name}-${f.size}`),
+      );
+      if (fresh.length === 0) return;
+
+      if (prevFiles.length >= MAX_PAST_EXAM_FILES) {
+        setPastExamError(
+          formatRejectionError(
+            {
+              code: "too-many-files",
+              message: t.cramFlow.pastExamMaxFilesError,
+            },
+            t.cramFlow.pastExamMaxFilesError,
+          ),
+        );
+        return;
+      }
+
+      const nextFiles = [...prevFiles, ...fresh].slice(0, MAX_PAST_EXAM_FILES);
+      syncPastExamFilesAndExtract(nextFiles);
+    },
+    [
+      syncPastExamFilesAndExtract,
+      t.cramFlow.pastExamInvalidTypeError,
+      t.cramFlow.pastExamMaxFilesError,
+      t.cramFlow.unifiedFileTooLargeSingle,
+    ],
+  );
+
+  const onPastExamDropRejected = useCallback(
+    (rejections: FileRejection[]) => {
+      const firstError = rejections[0]?.errors[0];
+      const message =
+        firstError?.code === "too-many-files"
+          ? t.cramFlow.pastExamMaxFilesError
+          : formatRejectionError(firstError, t.cramFlow.pastExamInvalidTypeError);
+      setPastExamError(message || t.cramFlow.pastExamInvalidTypeError);
+    },
+    [t.cramFlow.pastExamInvalidTypeError, t.cramFlow.pastExamMaxFilesError],
+  );
+
+  const {
+    getRootProps: getPastExamRootProps,
+    getInputProps: getPastExamInputProps,
+    isDragActive: isPastExamDragActive,
+  } = useDropzone({
+    onDrop: onPastExamDrop,
+    onDropRejected: onPastExamDropRejected,
+    maxFiles: MAX_PAST_EXAM_FILES,
+    multiple: true,
+    maxSize: MAX_SINGLE_FILE_BYTES,
+    accept: {
+      "application/pdf": [".pdf"],
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+        [".pptx"],
+    },
+  });
+
+  const handleRemovePastExamFile = useCallback(
+    (targetFile: File) => {
+      const nextFiles = pastExamFilesRef.current.filter((f) => f !== targetFile);
+      syncPastExamFilesAndExtract(nextFiles);
+    },
+    [syncPastExamFilesAndExtract],
+  );
+
+  const handleClearPastExamFiles = useCallback(() => {
+    syncPastExamFilesAndExtract([]);
+  }, [syncPastExamFilesAndExtract]);
+
+  const resolvePastExamSources = useCallback(
+    async (signal: AbortSignal): Promise<SourceBlock[]> => {
+      signal.throwIfAborted();
+      const currentFiles = pastExamFilesRef.current;
+      if (currentFiles.length === 0) return [];
+      const cached = pastExamCacheRef.current;
+      if (cached && cached.files === currentFiles) {
+        if (cached.sources !== null) {
+          return cached.sources;
+        }
+        const extractedBlocks = await cached.promise;
+        signal.throwIfAborted();
+        return extractedBlocks;
+      }
+      return pastExamSources;
+    },
+    [pastExamSources],
   );
 
   const extractNightBucketSlides = useCallback(
@@ -481,6 +733,12 @@ export function SurvivalNightUpload({
       }
 
       try {
+        const resolvedPastExamSources = await resolvePastExamSources(signal);
+        const pastExamCharCount = resolvedPastExamSources.reduce(
+          (sum, block) => sum + block.text.length,
+          0,
+        );
+
         let extractedSources: SourceBlock[] = [];
         let requestBody: BodyInit;
         const headers: Record<string, string> = {};
@@ -498,7 +756,10 @@ export function SurvivalNightUpload({
           preExtracted.notesSources.length > 0 &&
           !preExtracted.extractionError
         ) {
-          if (preExtracted.notesCharCount > MAX_COMBINED_NOTES_CHARS) {
+          if (
+            preExtracted.notesCharCount + pastExamCharCount >
+            MAX_COMBINED_NOTES_CHARS
+          ) {
             updateNightState(nightIndex, (prev) => ({
               ...prev,
               generatingSheet: false,
@@ -512,6 +773,10 @@ export function SurvivalNightUpload({
             fileName: preExtracted.fileName,
             slideCount: preExtracted.slideCount,
             sources: preExtracted.notesSources,
+            ...(resolvedPastExamSources.length > 0
+              ? { pastExamSources: resolvedPastExamSources }
+              : {}),
+            examStylePreset,
             warnings: preExtracted.warnings,
             nightIndex,
             ...(preExtracted.fileSha256
@@ -525,6 +790,7 @@ export function SurvivalNightUpload({
           const formData = new FormData();
           formData.append("file", slideFiles[0]);
           formData.append("nightIndex", String(nightIndex));
+          formData.append("examStylePreset", examStylePreset);
           requestBody = formData;
         } else {
           throw new ClientSlideExtractionError(
@@ -652,10 +918,12 @@ export function SurvivalNightUpload({
     },
     [
       courseId,
+      examStylePreset,
       limits.canUseClutchNotes,
       mapSlideExtractionError,
       openAuthModal,
       refreshQuota,
+      resolvePastExamSources,
       t.cramFlow,
       tier,
       updateNightState,
@@ -684,6 +952,13 @@ export function SurvivalNightUpload({
       }
 
       try {
+        const resolvedPastExamSources = await resolvePastExamSources(signal);
+        const pastExamQuizChars = resolvedPastExamSources.reduce(
+          (sum, block) =>
+            sum + block.id.length + block.label.length + block.text.length,
+          0,
+        );
+
         const options: IngestionOptions = {
           operation: "generate",
           mode: limits.canUseConceptRemix ? "variants" : "exact",
@@ -693,6 +968,7 @@ export function SurvivalNightUpload({
           multiFile: bucketFiles.length > 1,
           courseId,
           nightIndex,
+          examStylePreset,
         };
 
         const endpoint =
@@ -723,7 +999,7 @@ export function SurvivalNightUpload({
             bucketFiles.length > 1
               ? MAX_COMBINED_QUIZ_CHARS
               : MAX_COMBINED_NOTES_CHARS;
-          if (preExtracted.quizCharCount > maxQuizChars) {
+          if (preExtracted.quizCharCount + pastExamQuizChars > maxQuizChars) {
             updateNightState(nightIndex, (prev) => ({
               ...prev,
               generatingQuickCheck: false,
@@ -738,6 +1014,9 @@ export function SurvivalNightUpload({
             fileCount: bucketFiles.length,
             pageCount: preExtracted.slideCount,
             sources: preExtracted.quizSources,
+            ...(resolvedPastExamSources.length > 0
+              ? { pastExamSources: resolvedPastExamSources }
+              : {}),
             warnings: preExtracted.warnings.slice(0, 20),
             ...(bucketFiles.length === 1 && preExtracted.fileSha256
               ? { fileSha256: preExtracted.fileSha256 }
@@ -761,6 +1040,7 @@ export function SurvivalNightUpload({
             bucketFiles.forEach((f) => formData.append("files", f));
           }
           formData.set("options", JSON.stringify(options));
+          formData.append("examStylePreset", examStylePreset);
           requestBody = formData;
         }
 
@@ -907,6 +1187,7 @@ export function SurvivalNightUpload({
     },
     [
       courseId,
+      examStylePreset,
       guestTrial,
       language,
       limits.canUseConceptRemix,
@@ -915,6 +1196,7 @@ export function SurvivalNightUpload({
       onPackGenerated,
       openAuthModal,
       refreshQuota,
+      resolvePastExamSources,
       t.cramFlow,
       t.upload.guestLimitError,
       tier,
@@ -1126,73 +1408,52 @@ export function SurvivalNightUpload({
 
   return (
     <div className="space-y-3">
-      {/* Hero Dropzone First */}
-      <div
-        {...getRootProps()}
-        className={`dropzone focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 ${isDragActive ? "dropzone-active" : ""} ${files.length > 0 ? "dropzone-has-file" : ""}`}
-      >
-        <input
-          {...getInputProps()}
-          aria-label={formatTemplate(t.cramFlow.dropzoneTitle, {
-            max: maxFilesAllowed,
-          })}
-        />
-        <div className="dropzone-content">
-          <div className="dropzone-icon" aria-hidden="true">
-            <UploadCloud size={26} />
-          </div>
-          <div>
-            <strong>
-              {formatTemplate(t.cramFlow.dropzoneTitle, {
-                max: maxFilesAllowed,
-              })}
-            </strong>
-            <span>
-              {formatTemplate(t.cramFlow.dropzoneHint, {
-                max: maxFilesAllowed,
-              })}
-            </span>
+      {/* Primary Slot: Lecture Slides */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <span className="text-xs font-bold uppercase tracking-wide text-[#424c3a]">
+            {t.cramFlow.lectureSlidesSlotLabel}
+          </span>
+          {files.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearFiles}
+              className="text-xs font-medium text-[#5d6754] hover:text-[#1c211a] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
+            >
+              {t.cramFlow.clearCourseFiles}
+            </button>
+          )}
+        </div>
+
+        <div
+          {...getRootProps()}
+          className={`dropzone focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 ${isDragActive ? "dropzone-active" : ""} ${files.length > 0 ? "dropzone-has-file" : ""}`}
+        >
+          <input
+            {...getInputProps()}
+            aria-label={formatTemplate(t.cramFlow.dropzoneTitle, {
+              max: maxFilesAllowed,
+            })}
+          />
+          <div className="dropzone-content">
+            <div className="dropzone-icon" aria-hidden="true">
+              <UploadCloud size={26} />
+            </div>
+            <div>
+              <strong>
+                {formatTemplate(t.cramFlow.dropzoneTitle, {
+                  max: maxFilesAllowed,
+                })}
+              </strong>
+              <span>
+                {formatTemplate(t.cramFlow.dropzoneHint, {
+                  max: maxFilesAllowed,
+                })}
+              </span>
+            </div>
           </div>
         </div>
       </div>
-
-      {/* Subtle Footer Row: Free-Tier Limit + Clear Files */}
-      {(limits.maxFilesPerUpload <= 1 || files.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#5d6754]">
-          {limits.maxFilesPerUpload <= 1 ? (
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              <Lock size={12} aria-hidden="true" className="shrink-0 text-[#6e7765]" />
-              <span>{t.cramFlow.freeTierSingleFileHint}</span>
-            </span>
-          ) : (
-            <span />
-          )}
-          <div className="flex items-center gap-3 shrink-0">
-            {limits.maxFilesPerUpload <= 1 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPricingReason(t.cramFlow.freeTierSingleFileHint);
-                  setPricingOpen(true);
-                }}
-                className="inline-flex items-center gap-1 font-semibold text-[#b83d10] hover:text-[#8f2e0a] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
-              >
-                <Sparkles size={12} aria-hidden="true" />
-                <span>{t.cramFlow.upgradeToMultiFile}</span>
-              </button>
-            )}
-            {files.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearFiles}
-                className="font-medium text-[#5d6754] hover:text-[#1c211a] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
-              >
-                {t.cramFlow.clearCourseFiles}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
 
       {(dropError || fileRejections.length > 0) && (
         <div className="upload-error-box" role="alert" aria-live="polite">
@@ -1206,6 +1467,200 @@ export function SurvivalNightUpload({
           </span>
         </div>
       )}
+
+      {/* Collapsible Secondary Slot: Past Exams / Problem Sets (Optional) */}
+      <div className="rounded-xl border border-[#e2e5dc] bg-[#fafbf9] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            data-testid="past-exam-slot-toggle"
+            aria-expanded={pastExamOpen}
+            onClick={() => setPastExamOpen((prev) => !prev)}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#1c211a] hover:text-[#b83d10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
+          >
+            <FileText
+              size={14}
+              aria-hidden="true"
+              className="text-[#b83d10] shrink-0"
+            />
+            <span>{t.cramFlow.pastExamToggleLabel}</span>
+            {pastExamFiles.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-amber-900 text-[11px] font-bold tabular-nums">
+                {pastExamFiles.length === 1
+                  ? t.cramFlow.singleFileCountLabel
+                  : formatTemplate(t.cramFlow.filesCountLabel, {
+                      n: pastExamFiles.length,
+                    })}
+              </span>
+            )}
+            {pastExamOpen ? (
+              <ChevronUp size={14} aria-hidden="true" className="text-[#5d6754]" />
+            ) : (
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className="text-[#5d6754]"
+              />
+            )}
+          </button>
+
+          {pastExamFiles.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearPastExamFiles}
+              className="text-xs font-medium text-[#5d6754] hover:text-[#1c211a] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm cursor-pointer"
+            >
+              {t.cramFlow.pastExamClearBtn}
+            </button>
+          )}
+        </div>
+
+        {pastExamOpen && (
+          <div className="space-y-2.5 pt-1">
+            <div
+              {...getPastExamRootProps()}
+              data-testid="past-exam-dropzone"
+              className={`dropzone py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 ${isPastExamDragActive ? "dropzone-active" : ""} ${pastExamFiles.length > 0 ? "dropzone-has-file" : ""}`}
+            >
+              <input
+                {...getPastExamInputProps()}
+                aria-label={t.cramFlow.pastExamDropzoneTitle}
+              />
+              <div className="dropzone-content">
+                <div className="dropzone-icon" aria-hidden="true">
+                  <Sparkles size={20} />
+                </div>
+                <div>
+                  <strong>{t.cramFlow.pastExamDropzoneTitle}</strong>
+                  <span>{t.cramFlow.pastExamDropzoneHint}</span>
+                </div>
+              </div>
+            </div>
+
+            {pastExamFiles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {pastExamFiles.map((file, idx) => {
+                  const ext =
+                    file.name.split(".").pop()?.toUpperCase() || "FILE";
+                  return (
+                    <div
+                      key={`${file.name}-${file.size}-${idx}`}
+                      className="inline-flex items-center gap-2 rounded-lg border border-[#e2e5dc] bg-white px-2.5 py-1.5 text-xs text-[#1c211a]"
+                    >
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900">
+                        {ext}
+                      </span>
+                      <span
+                        className="max-w-[180px] truncate font-medium"
+                        title={file.name}
+                      >
+                        {file.name}
+                      </span>
+                      <span className="text-[11px] text-[#67705f] tabular-nums">
+                        {formatBytesLabel(file.size)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePastExamFile(file)}
+                        aria-label={`${t.cramFlow.removeFileAria}: ${file.name}`}
+                        title={t.cramFlow.removeFileAria}
+                        className="text-[#67705f] hover:text-[#1c211a] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 rounded-sm"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {pastExamExtracting && (
+              <div
+                aria-live="polite"
+                className="flex items-center gap-2 text-xs font-medium text-[#5d6754]"
+              >
+                <Loader2
+                  size={13}
+                  aria-hidden="true"
+                  className="animate-spin text-[#e85d2a]"
+                />
+                <span>{t.cramFlow.pastExamExtracting}</span>
+              </div>
+            )}
+
+            {!pastExamExtracting && pastExamSources.length > 0 && !pastExamError && (
+              <div
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold"
+              >
+                <CheckCircle2 size={12} aria-hidden="true" />
+                <span>
+                  {formatTemplate(t.cramFlow.pastExamExtractedReady, {
+                    n: pastExamSources.length,
+                  })}
+                </span>
+              </div>
+            )}
+
+            {pastExamError && (
+              <div className="upload-error-box" role="alert" aria-live="polite">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{pastExamError}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Exam-Style Presets when no past-exam files are attached */}
+        {pastExamFiles.length === 0 && (
+          <div className="space-y-1.5 pt-0.5">
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-[#5d6754]">
+              {t.cramFlow.examStylePresetLabel}
+            </span>
+            <div
+              data-testid="exam-style-preset-group"
+              role="group"
+              aria-label={t.cramFlow.examStylePresetLabel}
+              className="flex flex-wrap gap-1.5"
+            >
+              {(
+                [
+                  {
+                    id: "balanced_mixed",
+                    label: t.cramFlow.presetBalancedMixed,
+                  },
+                  {
+                    id: "calculation_heavy",
+                    label: t.cramFlow.presetCalculationHeavy,
+                  },
+                  {
+                    id: "conceptual_traps",
+                    label: t.cramFlow.presetConceptualTraps,
+                  },
+                ] as const
+              ).map((preset) => {
+                const selected = examStylePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`exam-style-preset-${preset.id}`}
+                    aria-pressed={selected}
+                    onClick={() => setExamStylePreset(preset.id)}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d2a]/60 ${
+                      selected
+                        ? "bg-[#1c211a] text-[#fafbf9] border-[#1c211a]"
+                        : "bg-white text-[#424c3a] border-[#dce1d5] hover:border-[#b83d10] hover:text-[#1c211a]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Active Night Buckets (Progressive Disclosure) */}
       {hasAnyNightActivity && (
@@ -1381,7 +1836,7 @@ export function SurvivalNightUpload({
                         }}
                         className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
                       >
-                        {t.cramFlow.upgradeToMultiFile}
+                        {t.cramFlow.upgradePlanCta}
                       </Button>
                     )}
                   </div>
@@ -1424,7 +1879,7 @@ export function SurvivalNightUpload({
                         }}
                         className="bg-[#e85d2a] hover:bg-[#d14d1d] text-[#18181b] font-bold text-xs cursor-pointer"
                       >
-                        {t.cramFlow.upgradeToMultiFile}
+                        {t.cramFlow.upgradePlanCta}
                       </Button>
                     )}
                   </div>

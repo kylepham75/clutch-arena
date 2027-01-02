@@ -123,7 +123,7 @@ describe("i18n Vietnamese & English translations", () => {
     expect(translations.en.coach.backToResults).toBe("Return to Results");
   });
 
-  it("verifies all 22 expected top-level namespaces exist on both translations.en and translations.vi", () => {
+  it("verifies all 24 expected top-level namespaces exist on both translations.en and translations.vi", () => {
     const expectedNamespaces: Array<keyof TranslationDict> = [
       "brand",
       "nav",
@@ -147,9 +147,11 @@ describe("i18n Vietnamese & English translations", () => {
       "tutorial",
       "common",
       "cramFlow",
+      "kit",
+      "vault",
     ];
 
-    expect(expectedNamespaces).toHaveLength(22);
+    expect(expectedNamespaces).toHaveLength(24);
 
     for (const ns of expectedNamespaces) {
       expect(translations.en[ns]).toBeDefined();
@@ -589,6 +591,143 @@ describe("i18n Vietnamese & English translations", () => {
       expect(translations.vi.pricing.globalSecurityNote).toContain("Polar.sh Merchant of Record");
       expect(translations.en.pricing.globalSecurityNote).not.toMatch(/lemonsqueezy/i);
       expect(translations.vi.pricing.globalSecurityNote).not.toMatch(/lemonsqueezy/i);
+    });
+  });
+
+  describe("Past-Exam Calibration, Notes Badges & SoloEngine EN/VI parity", () => {
+    it("verifies bilingual EN and VI copy for Dual-Slot Past-Exam upload and Exam-Style Presets", () => {
+      expect(translations.en.cramFlow.lectureSlidesSlotLabel).toBe("Lecture Slides");
+      expect(translations.vi.cramFlow.lectureSlidesSlotLabel).toBe("Slide bài giảng");
+      expect(translations.en.cramFlow.pastExamToggleLabel).toBe("Past Exams / Problem Sets (Optional)");
+      expect(translations.vi.cramFlow.pastExamToggleLabel).toBe("Đề thi cũ / Bộ bài tập (Tùy chọn)");
+      expect(translations.en.cramFlow.presetBalancedMixed).toBe("Balanced Mixed");
+      expect(translations.vi.cramFlow.presetBalancedMixed).toBe("Cân bằng hỗn hợp");
+      expect(translations.en.cramFlow.presetCalculationHeavy).toBe("Calculation-Heavy");
+      expect(translations.vi.cramFlow.presetCalculationHeavy).toBe("Nặng tính toán");
+      expect(translations.en.cramFlow.presetConceptualTraps).toBe("Conceptual Traps");
+      expect(translations.vi.cramFlow.presetConceptualTraps).toBe("Bẫy lý thuyết");
+    });
+
+    it("verifies bilingual EN and VI copy for High-Yield / Past-Exam Hit badges, Exam Trap callouts, Past-Exam Clone, and Explain Math Steps", () => {
+      expect(translations.en.notes.pastExamHitBadge).toBe("Past-Exam Hit · {n}×");
+      expect(translations.vi.notes.pastExamHitBadge).toBe("Trúng đề thi · {n}×");
+      expect(translations.en.notes.highYieldBadge).toBe("High-Yield");
+      expect(translations.vi.notes.highYieldBadge).toBe("Trọng tâm cao");
+      expect(translations.en.notes.examTrapPrefix).toBe("Exam Trap:");
+      expect(translations.vi.notes.examTrapPrefix).toBe("Bẫy đề thi:");
+
+      expect(translations.en.run.explainMathStepsBtn).toBe("Explain Math Steps");
+      expect(translations.vi.run.explainMathStepsBtn).toBe("Giải thích từng bước tính");
+      expect(translations.en.run.pastExamCloneBadge).toBe("Past-Exam Clone");
+      expect(translations.vi.run.pastExamCloneBadge).toBe("Dạng đề thi cũ");
+    });
+
+    it("preserves pastExamHitCount, examYieldTier, and examTrapNote in toPublishedHandout and renders badges/callouts in NoteRenderer and PDF export", () => {
+      const { NoteRenderer, toPublishedHandout: uiToPublishedHandout } = loadTsxModule<{
+        NoteRenderer: React.ComponentType<{
+          note: any;
+          onReset: () => void;
+        }>;
+        toPublishedHandout: (note: any) => any;
+      }>("components/notes/note-renderer.tsx");
+
+      const {
+        generateClutchNotePdfHtml,
+        toPublishedHandout: pdfToPublishedHandout,
+      } = loadTsxModule<{
+        generateClutchNotePdfHtml: (note: any) => string;
+        toPublishedHandout: (note: any) => any;
+      }>("lib/notes/export-pdf.ts");
+
+      const calibratedNote = {
+        id: "note-cal-1",
+        title: "CALIBRATED FINANCE NOTE",
+        subject: "Corporate Finance",
+        createdAt: "2026-12-31T00:00:00.000Z",
+        originalFileName: "ch9.pptx",
+        originalSlideCount: 10,
+        estimatedDistilledPages: 2,
+        noiseReductionRate: 85,
+        executiveSummary: "Stock valuation summary.",
+        sections: [
+          {
+            id: "sec-1",
+            letter: "A",
+            titleVi: "A. GORDON MODEL",
+            titleEn: "Gordon Model",
+            overview: "",
+            bulletPoints: [],
+            groundedBullets: [
+              {
+                text: "Watch dividend timing for $D_1$ vs $D_0$.",
+                slide: 4,
+                evidence: "D_1 = D_0(1+g)",
+                status: "needs_review",
+                reviewReason: "Noisy review note should be stripped",
+                pastExamHitCount: 0,
+                examYieldTier: "high",
+                examTrapNote: "Use $D_1 = D_0(1+g)$ when $D_0$ is given.",
+              },
+            ],
+            formulas: [
+              {
+                name: "Gordon Growth",
+                latex: "P_0 = \\frac{D_1}{R - g}",
+                variables: [],
+                slide: 4,
+                status: "needs_review",
+                reviewReason: "Noisy formula review should be stripped",
+                pastExamHitCount: 2,
+                examYieldTier: "high",
+                examTrapNote: "Ensure $g < R$ and convert annual % properly.",
+              },
+            ],
+            subSections: [],
+            sourceSlides: [4],
+          },
+        ],
+      };
+
+      for (const normalize of [uiToPublishedHandout, pdfToPublishedHandout]) {
+        const published = normalize(calibratedNote);
+        const f = published.sections[0].formulas[0];
+        const b = published.sections[0].groundedBullets[0];
+
+        expect(f.status).toBeUndefined();
+        expect(f.reviewReason).toBeUndefined();
+        expect(f.pastExamHitCount).toBe(2);
+        expect(f.examYieldTier).toBe("high");
+        expect(f.examTrapNote).toBe("Ensure $g < R$ and convert annual % properly.");
+
+        expect(b.status).toBeUndefined();
+        expect(b.reviewReason).toBeUndefined();
+        expect(b.pastExamHitCount).toBe(0);
+        expect(b.examYieldTier).toBe("high");
+        expect(b.examTrapNote).toBe("Use $D_1 = D_0(1+g)$ when $D_0$ is given.");
+      }
+
+      const uiHtml = renderToStaticMarkup(
+        React.createElement(NoteRenderer, {
+          note: calibratedNote,
+          onReset: () => {},
+        }),
+      );
+      expect(uiHtml).toContain('data-testid="past-exam-hit-badge"');
+      expect(uiHtml).toContain("Past-Exam Hit · 2×");
+      expect(uiHtml).toContain("High-Yield");
+      expect(uiHtml).toContain('data-testid="exam-trap-note"');
+      expect(uiHtml).toContain("Exam Trap:");
+      expect(uiHtml).toContain("katex");
+      expect(uiHtml).not.toContain("Noisy formula review should be stripped");
+
+      const pdfHtml = generateClutchNotePdfHtml(calibratedNote);
+      expect(pdfHtml).toContain("pdf-past-exam-badge");
+      expect(pdfHtml).toContain("Past-Exam Hit · 2×");
+      expect(pdfHtml).toContain("High-Yield");
+      expect(pdfHtml).toContain("pdf-exam-trap-note");
+      expect(pdfHtml).toContain("Exam Trap:");
+      expect(pdfHtml).toContain("katex");
+      expect(pdfHtml).not.toContain("Noisy formula review should be stripped");
     });
   });
 });

@@ -1,10 +1,13 @@
 "use client";
 
-import { Suspense, use } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArenaManager } from "@/components/arena/arena-manager";
 import { useLanguage } from "@/lib/i18n/context";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
+import { studyPackSchema, type StudyPack } from "@/lib/schemas/question";
+
+const ARENA_PRESET_STORAGE_KEY = "clutch:arena_preset_pack:v1";
 
 function ArenaContent({
   searchParams,
@@ -12,7 +15,28 @@ function ArenaContent({
   searchParams?: Promise<{ room?: string }>;
 }) {
   const resolved = searchParams ? use(searchParams) : undefined;
-  return <ArenaManager initialRoomCode={resolved?.room} />;
+  const [presetPack, setPresetPack] = useState<StudyPack | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(ARENA_PRESET_STORAGE_KEY);
+      if (!raw) return;
+      window.sessionStorage.removeItem(ARENA_PRESET_STORAGE_KEY);
+      const parsed = studyPackSchema.safeParse(JSON.parse(raw));
+      if (parsed.success) {
+        setPresetPack(parsed.data);
+      }
+    } catch {
+      // Ignore malformed or inaccessible sessionStorage payload
+    }
+  }, []);
+
+  return (
+    <ArenaManager
+      initialRoomCode={resolved?.room}
+      presetPack={presetPack}
+    />
+  );
 }
 
 export default function ArenaPage(props: {

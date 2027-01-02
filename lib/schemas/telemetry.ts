@@ -43,9 +43,52 @@ export const smokeTestIntentSchema = z.strictObject({
 });
 export type SmokeTestIntent = z.infer<typeof smokeTestIntentSchema>;
 
+export const growthFunnelEventNameSchema = z.enum([
+  "sample_kit_opened",
+  "vault_page_viewed",
+  "kit_drill_completed",
+  "kit_share_copied",
+  "kit_referral_pdf_unlocked",
+  "kit_vault_opt_in_submitted",
+  "active_ai_credit_wall_hit",
+  "clean_pdf_upgrade_clicked",
+]);
+export type GrowthFunnelEventName = z.infer<typeof growthFunnelEventNameSchema>;
+
+export const activeAiCreditWallSourceSchema = z.enum([
+  "remix",
+  "coach_steps",
+  "self_upload",
+]);
+export type ActiveAiCreditWallSource = z.infer<typeof activeAiCreditWallSourceSchema>;
+
+export const growthFunnelEventSchema = z
+  .strictObject({
+    kind: z.literal("growth_funnel"),
+    event: growthFunnelEventNameSchema,
+    source: activeAiCreditWallSourceSchema.optional(),
+    slug: z.string().trim().max(120).optional(),
+    schoolSlug: z.string().trim().max(80).optional(),
+    courseCode: z.string().trim().max(40).optional(),
+    language: z.enum(["en", "vi"]).optional(),
+    isFeaturedSample: z.boolean().optional(),
+    hasPastExamCalibration: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.event === "active_ai_credit_wall_hit" && !data.source) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["source"],
+        message: "source is required when event is active_ai_credit_wall_hit",
+      });
+    }
+  });
+export type GrowthFunnelEvent = z.infer<typeof growthFunnelEventSchema>;
+
 export const clientTelemetryPayloadSchema = z.discriminatedUnion("kind", [
   feedbackSubmissionSchema,
   smokeTestIntentSchema,
+  growthFunnelEventSchema,
 ]);
 export type ClientTelemetryPayload = z.infer<typeof clientTelemetryPayloadSchema>;
 

@@ -42,6 +42,7 @@ import {
 import { budgetSourceBlocks, cleanSlideBoilerplate } from "./budget-sources";
 import { isPaidTier } from "@/lib/pricing/tiers";
 import { repairCorruptedLatex } from "@/lib/math/latex";
+import { truncateSurrogateSafe } from "@/lib/notes/past-exam-calibration";
 import {
   applyFinanceSolverToItem,
   distractorModeSchema,
@@ -157,6 +158,8 @@ function buildStudySchema<TFields extends z.ZodRawShape>(questionFields: TFields
               chapter: z.string().max(120),
               rule: z.string().min(1).max(500),
               distractorRationale: z.string().max(1000).optional(),
+              isPastExamClone: z.boolean().optional(),
+              sourceExamPattern: z.string().max(2000).optional(),
             })
             .strict(),
         )
@@ -818,6 +821,17 @@ export function validateGeneratedStudy(
       rawQuestion.distractorRationale ??
       "";
 
+    const rawSourceExamPattern =
+      typeof annotation.sourceExamPattern === "string"
+        ? annotation.sourceExamPattern.trim()
+        : "";
+    const cleanedSourceExamPattern = rawSourceExamPattern
+      ? truncateSurrogateSafe(
+          repairCorruptedLatex(rawSourceExamPattern).trim(),
+          500,
+        )
+      : "";
+
     const metadataItem: StudyPack["metadata"][string] = {
       topic: annotation.topic,
       chapter: annotation.chapter,
@@ -830,6 +844,12 @@ export function validateGeneratedStudy(
               rawDistractorRationale.trim(),
             ),
           }
+        : {}),
+      ...(typeof annotation.isPastExamClone === "boolean"
+        ? { isPastExamClone: annotation.isPastExamClone }
+        : {}),
+      ...(cleanedSourceExamPattern
+        ? { sourceExamPattern: cleanedSourceExamPattern }
         : {}),
     };
     metadata[safeId] = metadataItem;
@@ -1994,10 +2014,13 @@ export function buildBudgetedPromptForModel(
   const rawSourceChars = sources.reduce((sum, s) => sum + s.text.length, 0);
   const wrapperChars = Math.max(0, initialPrompt.length - rawSourceChars);
   let charBudget = Math.max(2_000, maxSonnetTokens * 4 - wrapperChars);
+  let pastExamBudget = baseDoc.pastExamSources?.length
+    ? Math.min(3_500, Math.floor(maxSonnetTokens * 0.5))
+    : 0;
   let bestPrompt = initialPrompt;
   let wasTrimmed = false;
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     let candidateSources: SourceBlock[];
     const budgeted = budgetSourceBlocks(sources, charBudget, batchOptions.focus);
     if (budgeted.wasBudgeted) {
@@ -2013,12 +2036,14 @@ export function buildBudgetedPromptForModel(
     }
     bestPrompt = buildIngestionPrompt(
       { ...baseDoc, sources: candidateSources },
-      batchOptions,
+      { ...batchOptions, pastExamMaxChars: pastExamBudget },
     );
     if (estimateTokenCount(bestPrompt) <= maxSonnetTokens) {
       break;
     }
+    wasTrimmed = true;
     charBudget = Math.max(1_000, Math.floor(charBudget * 0.8));
+    pastExamBudget = attempt >= 3 ? 0 : Math.floor(pastExamBudget * 0.5);
   }
 
   if (wasTrimmed) {

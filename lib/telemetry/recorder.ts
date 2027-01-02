@@ -228,6 +228,21 @@ export function formatTelemetryWebhookSummary(
     if (typeof event.totalSources === "number") {
       parts.push(`Total Sources: ${event.totalSources}`);
     }
+  } else if (event.kind === "growth_funnel") {
+    const safeEvent = sanitizeSingleLine(event.event);
+    parts.push(`📈 **[Clutch Telemetry - Growth Funnel]** (${safeEvent})`);
+    parts.push(`${userTag}${ipTag}`);
+    if (event.source) parts.push(`Source: \`${sanitizeHeaderField(event.source)}\``);
+    if (event.slug) parts.push(`Slug: ${sanitizeHeaderField(event.slug)}`);
+    if (event.schoolSlug) parts.push(`School: ${sanitizeHeaderField(event.schoolSlug)}`);
+    if (event.courseCode) parts.push(`Course: ${sanitizeHeaderField(event.courseCode)}`);
+    if (event.language) parts.push(`Language: ${sanitizeHeaderField(event.language)}`);
+    if (typeof event.isFeaturedSample === "boolean") {
+      parts.push(`Featured Sample: ${event.isFeaturedSample}`);
+    }
+    if (typeof event.hasPastExamCalibration === "boolean") {
+      parts.push(`Past Exam Calibration: ${event.hasPastExamCalibration}`);
+    }
   }
 
   return sanitizeWebhookMentions(parts.join("\n"));
@@ -281,7 +296,9 @@ export async function recordTelemetryEvent(
           ? event.category
           : event.kind === "smoke_test_intent"
             ? event.action
-            : event.reason;
+            : event.kind === "growth_funnel"
+              ? event.event
+              : event.reason;
       const message = event.kind === "feedback" ? event.message : null;
       const contact = "contact" in event ? (event.contact ?? null) : null;
 

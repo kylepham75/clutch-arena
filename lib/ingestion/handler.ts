@@ -41,9 +41,50 @@ import {
   toClientQuota,
   type ClientQuotaSummary,
 } from "@/lib/rate-limit";
-import type { GenerationResult, ParsedDocument } from "@/lib/schemas/ingestion";
+import type {
+  ExamStylePreset,
+  GenerationResult,
+  ParsedDocument,
+  SourceBlock,
+} from "@/lib/schemas/ingestion";
 
 export const SHARED_CACHE_PIPELINE_VERSION = "v2";
+
+/**
+ * Computes a deterministic cache isolation key from optional focus text,
+ * past-exam calibration blocks, and exam-style preset so calibrated/preset
+ * packs and notes stay strictly separated from slide-only entries in
+ * `shared_deck_cache`.
+ */
+export function computeCalibratedFocusHash(
+  focus?: string,
+  pastExamSources?: SourceBlock[],
+  examStylePreset?: ExamStylePreset,
+): string {
+  const normalizedFocus = (focus || "").trim().toLowerCase();
+  const hasPastExam = Array.isArray(pastExamSources) && pastExamSources.length > 0;
+  const hasPreset = Boolean(examStylePreset);
+
+  if (!normalizedFocus && !hasPastExam && !hasPreset) {
+    return "";
+  }
+
+  if (!hasPastExam && !hasPreset) {
+    return createHash("sha256").update(normalizedFocus).digest("hex").slice(0, 16);
+  }
+
+  const hasher = createHash("sha256");
+  hasher.update(`focus:${normalizedFocus}\0`);
+  if (hasPreset) {
+    hasher.update(`preset:${examStylePreset}\0`);
+  }
+  if (hasPastExam) {
+    for (const block of pastExamSources) {
+      hasher.update(`exam:${block.id}:${block.label}:${block.text}\0`);
+    }
+  }
+  return hasher.digest("hex").slice(0, 16);
+}
 
 const GUEST_TRIAL_EXHAUSTED_MESSAGE =
   "Your 1 free guest quiz deck has been used. Sign in or create a free account to keep generating quizzes.";
@@ -476,10 +517,11 @@ export function createIngestionHandler(
           pageCount: document.pageCount,
           imageHashes: document.imageHashes,
         });
-      const normalizedFocus = (options.focus || "").trim().toLowerCase();
-      const focusHash = normalizedFocus
-        ? createHash("sha256").update(normalizedFocus).digest("hex").slice(0, 16)
-        : "";
+      const focusHash = computeCalibratedFocusHash(
+        options.focus,
+        document.pastExamSources,
+        options.examStylePreset,
+      );
 
       const reservedCostUsd =
         auth.tier === "guest" || auth.tier === "contender" ? 0.02 : 0.035;

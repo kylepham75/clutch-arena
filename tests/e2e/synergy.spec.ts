@@ -190,11 +190,9 @@ test.describe("Cross-Module Synergies & Workflows", () => {
     await expect(sampleArenaBtn).toBeVisible();
     await sampleArenaBtn.click();
 
-    // Verify tab switched to Arena and Entrance is visible with preset pack selected
-    await expect(
-      page.getByRole("heading", { name: "Study Arena" }),
-    ).toBeVisible();
-    await expect(page.getByText("Arena live")).toBeVisible();
+    // Verify navigated to Arena and Entrance is visible with preset pack selected
+    await expect(page).toHaveURL(/\/arena/);
+    await expect(page.getByText("MULTIPLAYER STUDY ARENA")).toBeVisible();
     await expect(page.getByTestId("arena-preset-pack")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Launch Arena Room" }),

@@ -1,0 +1,758 @@
+[
+  {
+    "schoolSlug": "sample-university",
+    "courseCode": "FIN 301",
+    "title": "Corporate Finance — Cost of Capital, Valuation & Capital Structure",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": true,
+    "syllabusTopics": [
+      "Time Value of Money, Discounted Cash Flow & Perpetuities",
+      "Bond Pricing, Yield to Maturity & Term Structure",
+      "Equity Valuation via Dividend Discount & Gordon Growth Models",
+      "CAPM Cost of Equity, After-Tax Cost of Debt & WACC",
+      "Capital Budgeting Rules (NPV, IRR, Profitability Index) & MM Propositions"
+    ],
+    "coreFormulasHint": [
+      "R_E = R_f + \\beta_E (E[R_M] - R_f)",
+      "\\text{WACC} = \\frac{E}{E + D} R_E + \\frac{D}{E + D} R_D (1 - T_c)",
+      "\\text{NPV} = -CF_0 + \\sum_{t=1}^{T} \\frac{CF_t}{(1 + r)^t}",
+      "P_0 = \\frac{D_1}{r - g}"
+    ]
+  },
+  {
+    "schoolSlug": "sample-university",
+    "courseCode": "ECON 101",
+    "title": "Microeconomics — Elasticity, Consumer Choice & Market Power",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": true,
+    "syllabusTopics": [
+      "Supply, Demand, Equilibrium & Comparative Statics",
+      "Price, Income & Cross-Price Elasticity of Demand",
+      "Utility Maximization & Marginal Rate of Substitution",
+      "Short-Run Cost Curves, MR = MC & Shutdown Threshold",
+      "Monopoly Pricing, Tax Incidence & Deadweight Loss"
+    ],
+    "coreFormulasHint": [
+      "\\varepsilon_d = \\frac{dQ}{dP} \\cdot \\frac{P}{Q}",
+      "\\frac{MU_x}{P_x} = \\frac{MU_y}{P_y}",
+      "MR(Q) = MC(Q)",
+      "DWL = \\frac{1}{2} (P_m - MC)(Q_c - Q_m)"
+    ]
+  },
+  {
+    "schoolSlug": "sample-university",
+    "courseCode": "ACC 201",
+    "title": "Financial Accounting — Ratios, Accruals & Cash Flow Analysis",
+    "language": "en",
+    "examStylePreset": "conceptual_traps",
+    "isFeaturedSample": true,
+    "syllabusTopics": [
+      "Accounting Equation, Double-Entry Mechanics & Accrual Adjustments",
+      "Revenue Recognition & Allowance for Doubtful Accounts",
+      "Inventory Costing (FIFO, LIFO, Weighted Average) & COGS Identity",
+      "Indirect Operating Cash Flow Reconciliation",
+      "Liquidity Ratios, Interest Coverage & 3-Factor DuPont ROE"
+    ],
+    "coreFormulasHint": [
+      "\\text{Assets} = \\text{Liabilities} + \\text{Equity}",
+      "\\text{COGS} = \\text{Beginning Inventory} + \\text{Purchases} - \\text{Ending Inventory}",
+      "\\text{ROE} = \\frac{\\text{Net Income}}{\\text{Sales}} \\times \\frac{\\text{Sales}}{\\text{Avg Assets}} \\times \\frac{\\text{Avg Assets}}{\\text{Avg Equity}}",
+      "\\text{Quick Ratio} = \\frac{\\text{Cash} + \\text{Marketable Securities} + \\text{Receivables}}{\\text{Current Liabilities}}"
+    ]
+  },
+  {
+    "schoolSlug": "sample-university",
+    "courseCode": "STAT 210",
+    "title": "Applied Statistics — Distributions, CLT & Hypothesis Testing",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": true,
+    "syllabusTopics": [
+      "Descriptive Measures, Sample Variance & Normal Z-Scores",
+      "Sampling Distributions & Central Limit Theorem Standard Error",
+      "Confidence Intervals for Population Means and Proportions",
+      "One-Sample & Two-Sample Hypothesis Tests, p-Values & Type I/II Errors",
+      "Simple Linear Regression Slope, Residual Variance & R-Squared"
+    ],
+    "coreFormulasHint": [
+      "Z = \\frac{X - \\mu}{\\sigma}",
+      "SE(\\bar{X}) = \\frac{\\sigma}{\\sqrt{n}}",
+      "\\bar{X} \\pm z_{\\alpha/2} \\frac{\\sigma}{\\sqrt{n}}",
+      "R^2 = 1 - \\frac{SSE}{SST}"
+    ]
+  },
+  {
+    "schoolSlug": "ueh",
+    "courseCode": "FIN 302",
+    "title": "Tài chính Doanh nghiệp — WACC, Hoạch định Ngân sách Vốn & Cấu trúc Vốn",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": true,
+    "syllabusTopics": [
+      "Giá trị thời gian của tiền, dòng tiền đều và dòng tiền tăng trưởng đều",
+      "Định giá trái phiếu, lãi suất đáo hạn (YTM) và định giá cổ phiếu DDM",
+      "Mô hình CAPM, chi phí nợ sau thuế và chi phí sử dụng vốn bình quân WACC",
+      "Tiêu chuẩn thẩm định dự án NPV, IRR, thời gian hoàn vốn có chiết khấu",
+      "Định lý Modigliani-Miller có thuế và lá chắn thuế từ lãi vay"
+    ],
+    "coreFormulasHint": [
+      "\\text{WACC} = \\frac{E}{V} R_E + \\frac{D}{V} R_D (1 - T_c)",
+      "R_E = R_f + \\beta_E (E[R_M] - R_f)",
+      "\\text{NPV} = \\sum_{t=1}^{T} \\frac{CF_t}{(1 + \\text{WACC})^t} - CF_0",
+      "V_L = V_U + T_c D"
+    ]
+  },
+  {
+    "schoolSlug": "ftu",
+    "courseCode": "ECO 301",
+    "title": "Kinh tế lượng — Hồi quy Tuyến tính OLS, Kiểm định Giả thiết & Đa cộng tuyến",
+    "language": "vi",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": true,
+    "syllabusTopics": [
+      "Mô hình hồi quy tuyến tính đơn và phương pháp bình phương nhỏ nhất OLS",
+      "Các giả thiết Gauss-Markov và tính chất BLUE của ước lượng OLS",
+      "Hồi quy bội, hệ số xác định hiệu chỉnh và kiểm định t, kiểm định F",
+      "Biến giả, phương sai sai số thay đổi (Heteroskedasticity) và tự tương quan",
+      "Đa cộng tuyến (VIF) và biến công cụ (IV / 2SLS)"
+    ],
+    "coreFormulasHint": [
+      "\\hat{\\beta}_1 = \\frac{\\sum (X_i - \\bar{X})(Y_i - \\bar{Y})}{\\sum (X_i - \\bar{X})^2}",
+      "\\bar{R}^2 = 1 - \\frac{SSR / (n - k - 1)}{SST / (n - 1)}",
+      "F = \\frac{(SSR_R - SSR_U)/q}{SSR_U / (n - k - 1)}",
+      "\\text{VIF}_j = \\frac{1}{1 - R_j^2}"
+    ]
+  },
+  {
+    "schoolSlug": "ueh",
+    "courseCode": "ACC 202",
+    "title": "Kế toán Tài chính — Báo cáo Lưu chuyển Tiền tệ, Hàng tồn kho & Tài sản cố định",
+    "language": "vi",
+    "examStylePreset": "conceptual_traps",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Nguyên tắc cơ sở dồn tích, phù hợp và thận trọng trong lập báo cáo",
+      "Tính giá hàng tồn kho theo FIFO, bình quân gia quyền và dự phòng giảm giá",
+      "Khấu hao tài sản cố định theo đường thẳng và số dư giảm dần",
+      "Ghi nhận doanh thu hợp đồng và chi phí phải trả",
+      "Lập báo cáo lưu chuyển tiền tệ theo phương pháp gián tiếp"
+    ],
+    "coreFormulasHint": [
+      "\\text{Giá vốn hàng bán} = \\text{Tồn đầu kỳ} + \\text{Nhập trong kỳ} - \\text{Tồn cuối kỳ}",
+      "D_t = \\frac{C - S}{n}",
+      "\\text{Vòng quay hàng tồn kho} = \\frac{\\text{COGS}}{\\text{Tồn kho bình quân}}",
+      "\\text{CFO} = \\text{Lợi nhuận ròng} + \\text{Khấu hao} - \\Delta NWC"
+    ]
+  },
+  {
+    "schoolSlug": "ueh",
+    "courseCode": "MAC 301",
+    "title": "Kế toán Quản trị — Phân tích Chi phí - Khối lượng - Lợi nhuận (CVP) & Dự toán",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Phân loại chi phí biến đổi, chi phí cố định và phương pháp cực đại - cực tiểu",
+      "Phân tích CVP, số dư đảm phí và điểm hòa vốn sản lượng - doanh thu",
+      "Đòn bẩy hoạt động và biên an toàn trong quyết định kinh doanh",
+      "Dự toán ngân sách linh hoạt và phân tích biến động chi phí định mức",
+      "Thông tin thích hợp cho quyết định ngắn hạn: tự sản xuất hay mua ngoài"
+    ],
+    "coreFormulasHint": [
+      "Q_{BE} = \\frac{F}{P - V}",
+      "CM = P - V",
+      "\\text{DOL} = \\frac{\\text{Tổng số dư đảm phí}}{\\text{Lợi nhuận hoạt động}}",
+      "\\text{Biến động giá NVL} = Q_a (P_a - P_s)"
+    ]
+  },
+  {
+    "schoolSlug": "ueh",
+    "courseCode": "INV 310",
+    "title": "Đầu tư Tài chính — Lý thuyết Danh mục Markowitz, CAPM & Định giá Trái phiếu",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Tỷ suất sinh lợi kỳ vọng, phương sai danh mục hai tài sản và đa dạng hóa",
+      "Đường biên hiệu quả Markowitz và đường phân bổ vốn CAL với tài sản phi rủi ro",
+      "Mô hình CAPM, đường SML và đo lường hiệu quả danh mục (Sharpe, Treynor, Alpha)",
+      "Định giá trái phiếu coupon, lãi suất giao ngay (Spot) và kỳ hạn (Forward)",
+      "Độ nhạy giá trái phiếu: Macaulay Duration, Modified Duration và Convexity"
+    ],
+    "coreFormulasHint": [
+      "\\sigma_p^2 = w_1^2 \\sigma_1^2 + w_2^2 \\sigma_2^2 + 2 w_1 w_2 \\rho_{12} \\sigma_1 \\sigma_2",
+      "S_p = \\frac{E[R_p] - R_f}{\\sigma_p}",
+      "D_{mod} = \\frac{D_{mac}}{1 + y / k}",
+      "\\frac{\\Delta P}{P} \\approx -D_{mod} \\Delta y + \\frac{1}{2} C (\\Delta y)^2"
+    ]
+  },
+  {
+    "schoolSlug": "ftu",
+    "courseCode": "FIN 315",
+    "title": "Corporate Finance — Capital Structure, Payout Policy & International Valuation",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Unlevered vs. Levered Free Cash Flow & Adjusted Present Value (APV)",
+      "Trade-Off Theory, Financial Distress Costs & Pecking Order Hypothesis",
+      "Dividend Irrelevance, Share Repurchases & Signaling Equilibrium",
+      "Foreign Currency Project Valuation via Uncovered Interest Parity",
+      "Leveraged Beta Unlevering and Relevering (Hamada Equation)"
+    ],
+    "coreFormulasHint": [
+      "\\beta_L = \\beta_U \\left[1 + (1 - T_c)\\frac{D}{E}\\right]",
+      "\\text{APV} = \\text{NPV}_U + \\text{PV}(\\text{Tax Shield}) - \\text{PV}(\\text{Distress Costs})",
+      "\\frac{F_{t}}{S_0} = \\left(\\frac{1 + r_d}{1 + r_f}\\right)^t",
+      "R_E = R_A + (R_A - R_D)(1 - T_c)\\frac{D}{E}"
+    ]
+  },
+  {
+    "schoolSlug": "ftu",
+    "courseCode": "DER 401",
+    "title": "Công cụ Phái sinh — Hợp đồng Kỳ hạn, Tương lai & Định giá Quyền chọn",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Cơ chế định giá không chênh lệch (No-Arbitrage) cho hợp đồng kỳ hạn và tương lai",
+      "Phòng ngừa rủi ro tối ưu bằng tỷ lệ phòng hộ phương sai cực tiểu",
+      "Quan hệ ngang giá Quyền chọn Mua - Bán (Put-Call Parity)",
+      "Mô hình nhị phân một kỳ và nhiều kỳ (Binomial Option Pricing)",
+      "Mô hình Black-Scholes-Merton và các hệ số Greeks (Delta, Gamma, Vega)"
+    ],
+    "coreFormulasHint": [
+      "F_0 = S_0 e^{(r - q)T}",
+      "C + K e^{-rT} = P + S_0",
+      "h^* = \\rho \\frac{\\sigma_S}{\\sigma_F}",
+      "p = \\frac{e^{r \\Delta t} - d}{u - d}"
+    ]
+  },
+  {
+    "schoolSlug": "ftu",
+    "courseCode": "ECO 202",
+    "title": "Kinh tế Vĩ mô — Mô hình IS-LM, Tổng cung Tổng cầu & Chính sách Tiền tệ",
+    "language": "vi",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Hạch toán thu nhập quốc dân GDP danh nghĩa, GDP thực và chỉ số giảm phát",
+      "Số nhân chi tiêu chính phủ, số nhân thuế và hiệu ứng lấn át đầu tư",
+      "Cân bằng thị trường hàng hóa (IS) và thị trường tiền tệ (LM)",
+      "Mô hình Mundell-Fleming trong nền kinh tế mở với tỷ giá thả nổi và cố định",
+      "Đường Phillips ngắn hạn, dài hạn và quy luật Okun"
+    ],
+    "coreFormulasHint": [
+      "Y = C + I + G + NX",
+      "k_G = \\frac{1}{1 - MPC(1 - t)}",
+      "\\pi_t = \\pi_t^e - \\beta (u_t - u_n) + \\nu_t",
+      "M V = P Y"
+    ]
+  },
+  {
+    "schoolSlug": "neu",
+    "courseCode": "MIC 201",
+    "title": "Kinh tế Vi mô — Lý thuyết Sản xuất, Độc quyền Nhóm & Lý thuyết Trò chơi",
+    "language": "vi",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Hàm sản xuất Cobb-Douglas, tỷ lệ thay thế kỹ thuật biên MRTS và lợi suất theo quy mô",
+      "Tối thiểu hóa chi phí và đường mở rộng sản lượng dài hạn",
+      "Cạnh tranh độc quyền và mô hình độc quyền nhóm Cournot, Bertrand, Stackelberg",
+      "Cân bằng Nash trong trò chơi tĩnh và trò chơi tuần tự",
+      "Thông tin bất cân xứng, lựa chọn đối nghịch và rủi ro đạo đức"
+    ],
+    "coreFormulasHint": [
+      "\\frac{MP_L}{w} = \\frac{MP_K}{r}",
+      "Q = A K^{\\alpha} L^{\\beta}",
+      "q_1^* = \\frac{a - c - b q_2}{2b}",
+      "\\frac{P - MC}{P} = -\\frac{1}{\\varepsilon_d}"
+    ]
+  },
+  {
+    "schoolSlug": "neu",
+    "courseCode": "MAC 202",
+    "title": "Macroeconomics — Solow Growth, Money Multiplier & Open Economy Dynamics",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Steady-State Capital Accumulation & Golden Rule in the Solow Growth Model",
+      "Central Bank Monetary Base, Reserve Ratios & Money Multiplier",
+      "IS-MP-PC Framework & Taylor Rule Monetary Policy Reaction",
+      "Real Exchange Rate, Purchasing Power Parity & Balance of Payments",
+      "Intertemporal Government Budget Constraint & Ricardian Equivalence"
+    ],
+    "coreFormulasHint": [
+      "\\Delta k = s f(k) - (\\delta + n + g)k",
+      "f'(k_{gold}^*) = \\delta + n + g",
+      "m = \\frac{1 + cr}{rr + cr}",
+      "i_t = r^* + \\pi_t + 0.5(\\pi_t - \\pi^*) + 0.5(y_t - y^*)"
+    ]
+  },
+  {
+    "schoolSlug": "neu",
+    "courseCode": "ECO 305",
+    "title": "Econometrics — Panel Data, Time Series Stationarity & Diagnostic Tests",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Omitted Variable Bias Formula & Measurement Error Attenuation",
+      "Fixed Effects vs. Random Effects & Hausman Specification Test",
+      "Autoregressive AR(1) Processes, Stationarity & Unit Root Tests",
+      "Cointegration, Error Correction Models & Granger Causality",
+      "Logit and Probit Marginal Effects for Binary Dependent Variables"
+    ],
+    "coreFormulasHint": [
+      "E[\\hat{\\beta}_1] = \\beta_1 + \\beta_2 \\frac{\\text{Cov}(X_1, X_2)}{\\text{Var}(X_1)}",
+      "\\text{Var}(Y_t) = \\frac{\\sigma_\\epsilon^2}{1 - \\phi_1^2}",
+      "P(Y_i = 1 | X_i) = \\frac{1}{1 + e^{-X_i' \\beta}}",
+      "H = (\\hat{\\beta}_{FE} - \\hat{\\beta}_{RE})' [\\text{Var}(\\hat{\\beta}_{FE}) - \\text{Var}(\\hat{\\beta}_{RE})]^{-1} (\\hat{\\beta}_{FE} - \\hat{\\beta}_{RE})"
+    ]
+  },
+  {
+    "schoolSlug": "neu",
+    "courseCode": "STAT 204",
+    "title": "Xác suất Thống kê — Biến Ngẫu nhiên, Phân phối Mẫu & Kiểm định Phi tham số",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Xác suất có điều kiện, công thức xác suất đầy đủ và định lý Bayes",
+      "Kỳ vọng, phương sai, hiệp phương sai và biến ngẫu nhiên liên hợp",
+      "Phân phối Nhị thức, Poisson, Mũ và Chuẩn tắc",
+      "Ước lượng điểm hợp lý tối đa (MLE) và khoảng tin cậy t-Student",
+      "Kiểm định Chi-bình phương về tính độc lập và mức độ phù hợp"
+    ],
+    "coreFormulasHint": [
+      "P(A|B) = \\frac{P(B|A)P(A)}{P(B)}",
+      "P(X = k) = \\frac{\\lambda^k e^{-\\lambda}}{k!}",
+      "\\chi^2 = \\sum \\frac{(O_i - E_i)^2}{E_i}",
+      "t = \\frac{\\bar{X} - \\mu_0}{s / \\sqrt{n}}"
+    ]
+  },
+  {
+    "schoolSlug": "rmit-vn",
+    "courseCode": "ACCT 1046",
+    "title": "Managerial Accounting — Cost Allocation, ABC & Transfer Pricing",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Job-Order vs. Process Costing & Equivalent Units (FIFO vs. Weighted Average)",
+      "Activity-Based Costing (ABC) Pools, Drivers & Overhead Distortion",
+      "Standard Costing Variances: Direct Material, Labor & Variable Overhead",
+      "Divisional Performance: ROI, Residual Income & Economic Value Added",
+      "Negotiated, Market-Based & Opportunity-Cost Transfer Pricing"
+    ],
+    "coreFormulasHint": [
+      "\\text{Predetermined Overhead Rate} = \\frac{\\text{Budgeted Overhead}}{\\text{Budgeted Driver Units}}",
+      "\\text{RI} = \\text{Operating Income} - (r_{req} \\times \\text{Invested Capital})",
+      "TP_{min} = \\text{Variable Cost} + \\text{Contribution Margin Lost per Unit}",
+      "\\text{Labor Efficiency Variance} = SR \\times (AH - SH)"
+    ]
+  },
+  {
+    "schoolSlug": "rmit-vn",
+    "courseCode": "BAFI 1005",
+    "title": "Financial Markets & Investments — Portfolio Theory, Alpha & Factor Models",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Risk-Return Tradeoff, Covariance Matrix & Minimum-Variance Portfolio",
+      "Capital Market Line (CML) & Separation Theorem",
+      "Single-Index Model, Fama-French Factors & Jensen's Alpha",
+      "Market Efficiency Hypotheses & Empirical Anomalies",
+      "Active Portfolio Appraisal: Information Ratio & M-Squared"
+    ],
+    "coreFormulasHint": [
+      "w_A^* = \\frac{\\sigma_B^2 - \\text{Cov}(R_A, R_B)}{\\sigma_A^2 + \\sigma_B^2 - 2\\text{Cov}(R_A, R_B)}",
+      "\\alpha_i = R_i - [R_f + \\beta_i (R_M - R_f)]",
+      "\\text{IR} = \\frac{\\alpha_p}{\\sigma(e_p)}",
+      "\\sigma_i^2 = \\beta_i^2 \\sigma_M^2 + \\sigma^2(e_i)"
+    ]
+  },
+  {
+    "schoolSlug": "rmit-vn",
+    "courseCode": "ECON 1020",
+    "title": "Macroeconomics for Business — Aggregate Demand, Inflation & Central Banking",
+    "language": "en",
+    "examStylePreset": "conceptual_traps",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "GDP Components, Real vs. Nominal Deflators & CPI Bias",
+      "Labor Market Frictions, Natural Unemployment & Wage Rigidity",
+      "AD-AS Shocks, Stagflation & Disinflation Sacrifice Ratios",
+      "Zero Lower Bound, Quantitative Easing & Forward Guidance",
+      "Exchange Rate Regimes, Capital Mobility & the Policy Trilemma"
+    ],
+    "coreFormulasHint": [
+      "\\text{GDP Deflator} = \\frac{\\text{Nominal GDP}}{\\text{Real GDP}} \\times 100",
+      "r \\approx i - \\pi^e",
+      "u = \\frac{s}{s + f}",
+      "NX = S - I"
+    ]
+  },
+  {
+    "schoolSlug": "rmit-vn",
+    "courseCode": "OMGT 2085",
+    "title": "Operations Research — Linear Programming, Simplex & Inventory Control",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Linear Programming Formulations, Feasible Regions & Corner-Point Optimality",
+      "Simplex Tableau Pivoting, Shadow Prices & Sensitivity Ranges",
+      "Duality Theory & Complementary Slackness Conditions",
+      "Transportation, Assignment & Shortest-Path Network Models",
+      "Deterministic EOQ Inventory Policy & Safety Stock under Lead-Time Variance"
+    ],
+    "coreFormulasHint": [
+      "Q^* = \\sqrt{\\frac{2 D S}{H}}",
+      "\\text{ROP} = \\bar{d} L + z \\sigma_d \\sqrt{L}",
+      "TC(Q) = \\frac{D}{Q}S + \\frac{Q}{2}H + DC",
+      "c_j - z_j = c_j - c_B^T B^{-1} A_j"
+    ]
+  },
+  {
+    "schoolSlug": "hust",
+    "courseCode": "MI 1111",
+    "title": "Giải tích 1 — Giới hạn, Đạo hàm, Tích phân & Chuỗi số",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Giới hạn dãy số, hàm số liên tục và vô cùng bé tương đương",
+      "Đạo hàm, vi phân, khai triển Taylor-Maclaurin và quy tắc L'Hôpital",
+      "Tích phân bất định, tích phân xác định và tích phân suy rộng",
+      "Khảo sát sự hội tụ của chuỗi số dương và chuỗi đan dấu (Leibniz)",
+      "Chuỗi lũy thừa và bán kính hội tụ"
+    ],
+    "coreFormulasHint": [
+      "f(x) = \\sum_{k=0}^{n} \\frac{f^{(k)}(x_0)}{k!}(x - x_0)^k + o((x - x_0)^n)",
+      "\\int_a^b u \\, dv = \\left[uv\\right]_a^b - \\int_a^b v \\, du",
+      "R = \\lim_{n \\to \\infty} \\left|\\frac{a_n}{a_{n+1}}\\right|",
+      "\\lim_{x \\to a} \\frac{f(x)}{g(x)} = \\lim_{x \\to a} \\frac{f'(x)}{g'(x)}"
+    ]
+  },
+  {
+    "schoolSlug": "hust",
+    "courseCode": "MI 1141",
+    "title": "Đại số Tuyến tính — Ma trận, Định thức, Không gian Vector & Trị riêng",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Phép toán ma trận, định thức cấp n và ma trận nghịch đảo",
+      "Hệ phương trình tuyến tính tổng quát và định lý Kronecker-Capelli",
+      "Không gian vector, cơ sở, số chiều và ma trận chuyển cơ sở",
+      "Ánh xạ tuyến tính, hạt nhân (Ker), ảnh (Im) và định lý hạng-số khuyết",
+      "Giá trị riêng, vector riêng và chéo hóa ma trận đối xứng thực"
+    ],
+    "coreFormulasHint": [
+      "\\det(A - \\lambda I) = 0",
+      "\\dim(V) = \\dim(\\ker f) + \\dim(\\text{im } f)",
+      "A^{-1} = \\frac{1}{\\det A} \\text{adj}(A)",
+      "A = P D P^{-1}"
+    ]
+  },
+  {
+    "schoolSlug": "hust",
+    "courseCode": "MI 2020",
+    "title": "Xác suất Thống kê — Biến Ngẫu nhiên Hai chiều, Luật Số lớn & Ước lượng",
+    "language": "vi",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Phân phối đồng thời, phân phối biên và phân phối có điều kiện",
+      "Hiệp phương sai, hệ số tương quan và hàm của hai biến ngẫu nhiên",
+      "Bất đẳng thức Chebyshev, luật số lớn và định lý giới hạn trung tâm",
+      "Khoảng tin cậy cho kỳ vọng, tỷ lệ và phương sai tổng thể",
+      "Kiểm định giả thiết tham số một mẫu và hai mẫu độc lập"
+    ],
+    "coreFormulasHint": [
+      "\\rho_{X,Y} = \\frac{\\text{Cov}(X, Y)}{\\sigma_X \\sigma_Y}",
+      "\\text{Var}(aX + bY) = a^2 \\text{Var}(X) + b^2 \\text{Var}(Y) + 2ab\\text{Cov}(X, Y)",
+      "P(|X - \\mu| \\ge \\epsilon) \\le \\frac{\\sigma^2}{\\epsilon^2}",
+      "\\hat{p} \\pm z_{\\alpha/2} \\sqrt{\\frac{\\hat{p}(1 - \\hat{p})}{n}}"
+    ]
+  },
+  {
+    "schoolSlug": "nus",
+    "courseCode": "MA 1521",
+    "title": "Calculus for Computing — Partial Derivatives, Multivariable Optimization & Series",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Single-Variable Techniques of Integration & Improper Integrals",
+      "Power Series, Taylor Expansions & Error Remainder Bounds",
+      "Partial Derivatives, Gradients & Directional Derivatives",
+      "Unconstrained Hessian Test & Lagrange Multipliers",
+      "Double Integrals over Polar & General Planar Regions"
+    ],
+    "coreFormulasHint": [
+      "\\nabla f(x, y) = \\lambda \\nabla g(x, y)",
+      "D = f_{xx} f_{yy} - (f_{xy})^2",
+      "D_{\\mathbf{u}} f = \\nabla f \\cdot \\mathbf{u}",
+      "\\iint_R f(r\\cos\\theta, r\\sin\\theta) \\, r \\, dr \\, d\\theta"
+    ]
+  },
+  {
+    "schoolSlug": "nus",
+    "courseCode": "MA 2001",
+    "title": "Linear Algebra I — Vector Spaces, Orthogonality & Least Squares",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Gaussian Elimination, Echelon Forms & Matrix Factorizations (LU)",
+      "Four Fundamental Subspaces & Rank-Nullity Theorem",
+      "Orthogonal Projections, Gram-Schmidt Process & QR Factorization",
+      "Least-Squares Normal Equations for Overdetermined Systems",
+      "Eigenvalues, Diagonalization & Spectral Decomposition"
+    ],
+    "coreFormulasHint": [
+      "A^T A \\hat{x} = A^T b",
+      "\\text{proj}_{\\mathbf{u}}(\\mathbf{v}) = \\frac{\\mathbf{v} \\cdot \\mathbf{u}}{\\mathbf{u} \\cdot \\mathbf{u}} \\mathbf{u}",
+      "\\text{rank}(A) + \\text{nullity}(A) = n",
+      "A = Q \\Lambda Q^T"
+    ]
+  },
+  {
+    "schoolSlug": "nus",
+    "courseCode": "ST 2131",
+    "title": "Probability — Combinatorics, Moment Generating Functions & Limit Theorems",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Axiomatic Probability, Inclusion-Exclusion & Bayesian Updating",
+      "Discrete & Continuous Random Variables, CDF & Change of Variables",
+      "Joint Distributions, Conditional Expectation & Law of Total Variance",
+      "Moment Generating Functions & Sums of Independent Variables",
+      "Convergence in Probability, Weak Law & Central Limit Theorem"
+    ],
+    "coreFormulasHint": [
+      "\\text{Var}(Y) = E[\\text{Var}(Y|X)] + \\text{Var}(E[Y|X])",
+      "M_X(t) = E[e^{tX}]",
+      "f_Y(y) = f_X(g^{-1}(y)) \\left|\\frac{d}{dy} g^{-1}(y)\\right|",
+      "E[X] = E[E[X|Y]]"
+    ]
+  },
+  {
+    "schoolSlug": "nus",
+    "courseCode": "QF 3101",
+    "title": "Investment Science — Mean-Variance Optimization, Duration & Binomial Trees",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Term Structure Bootstrapping, Spot Rates & Forward Curves",
+      "Bond Immunization via Duration and Convexity Matching",
+      "Markowitz Portfolio Lagrangian & Two-Fund Separation",
+      "Risk-Neutral Martingale Pricing on Multi-Period Lattices",
+      "Continuous-Time Black-Scholes PDE & Dynamic Delta Hedging"
+    ],
+    "coreFormulasHint": [
+      "C_0 = e^{-rT} \\left[ q C_u + (1 - q) C_d \\right]",
+      "q = \\frac{e^{r \\Delta t} - d}{u - d}",
+      "(1 + s_n)^n = (1 + s_{n-1})^{n-1}(1 + f_{n-1,n})",
+      "\\Delta = N(d_1)"
+    ]
+  },
+  {
+    "schoolSlug": "ucla",
+    "courseCode": "MATH 32A",
+    "title": "Calculus of Several Variables — Vectors, Space Curves & Partial Derivatives",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Dot Products, Cross Products, Planes & Quadric Surfaces",
+      "Vector-Valued Functions, Arc Length & Frenet Curvature",
+      "Multivariable Limits, Continuity & Tangent Plane Linearization",
+      "Multivariable Chain Rule & Implicit Differentiation",
+      "Constrained Extrema via Lagrange Multipliers"
+    ],
+    "coreFormulasHint": [
+      "\\kappa(t) = \\frac{\\|\\mathbf{r}'(t) \\times \\mathbf{r}''(t)\\|}{\\|\\mathbf{r}'(t)\\|^3}",
+      "L(x, y) = f(a, b) + f_x(a, b)(x - a) + f_y(a, b)(y - b)",
+      "\\frac{dz}{dt} = \\frac{\\partial z}{\\partial x}\\frac{dx}{dt} + \\frac{\\partial z}{\\partial y}\\frac{dy}{dt}",
+      "\\mathcal{L}(x, y, \\lambda) = f(x, y) - \\lambda (g(x, y) - c)"
+    ]
+  },
+  {
+    "schoolSlug": "ucla",
+    "courseCode": "STATS 100A",
+    "title": "Introduction to Probability — Conditioning, Joint Densities & Markov Inequalities",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Counting Principles, Hypergeometric & Negative Binomial Models",
+      "Conditional Probability, Independence & Bayes' Rule",
+      "Expectation, Variance, Covariance & Correlation Bounds",
+      "Bivariate Normal Distribution & Jacobian Transformations",
+      "Markov, Chebyshev & Jensen Inequalities"
+    ],
+    "coreFormulasHint": [
+      "P(X \\ge a) \\le \\frac{E[X]}{a}",
+      "\\phi(E[X]) \\le E[\\phi(X)]",
+      "f_{X,Y}(x, y) = f_{U,V}(u, v) \\left|\\det \\frac{\\partial(u, v)}{\\partial(x, y)}\\right|",
+      "E[X|Y=y] = \\mu_X + \\rho \\frac{\\sigma_X}{\\sigma_Y}(y - \\mu_Y)"
+    ]
+  },
+  {
+    "schoolSlug": "ucla",
+    "courseCode": "MGMT 120A",
+    "title": "Intermediate Financial Accounting — Revenue, Leases & Bonds Payable",
+    "language": "en",
+    "examStylePreset": "conceptual_traps",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Five-Step Revenue Recognition & Variable Consideration Constraints",
+      "Effective Interest Amortization for Discount and Premium Bonds",
+      "Finance vs. Operating Lease Right-of-Use Asset Measurement",
+      "Deferred Tax Assets, Deferred Tax Liabilities & Valuation Allowances",
+      "Diluted Earnings Per Share via Treasury Stock & If-Converted Methods"
+    ],
+    "coreFormulasHint": [
+      "\\text{Interest Expense}_t = \\text{Carrying Value}_{t-1} \\times r_{\\text{market}}",
+      "\\text{Diluted EPS} = \\frac{\\text{Net Income} - \\text{Pref Div} + \\text{Conv Interest}(1 - t)}{\\text{WA Shares} + \\text{Incremental Shares}}",
+      "\\text{Incremental Shares} = N \\left(1 - \\frac{P_{\\text{exercise}}}{P_{\\text{avg}}}\\right)",
+      "\\text{Tax Expense} = \\text{Taxes Payable} + \\Delta \\text{DTL} - \\Delta \\text{DTA}"
+    ]
+  },
+  {
+    "schoolSlug": "nyu",
+    "courseCode": "MATH-UA 140",
+    "title": "Linear Algebra — SVD, Positive Definite Matrices & Spectral Theory",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Determinants, Cofactor Expansion & Cramer's Rule",
+      "Inner Product Spaces, Orthogonal Complements & Projections",
+      "Symmetric Matrices, Quadratic Forms & Positive Definiteness",
+      "Singular Value Decomposition (SVD) & Low-Rank Matrix Approximation",
+      "Markov Transition Matrices & Perron-Frobenius Steady States"
+    ],
+    "coreFormulasHint": [
+      "A = U \\Sigma V^T",
+      "\\mathbf{x}^T A \\mathbf{x} > 0",
+      "\\|A\\|_2 = \\sigma_1",
+      "\\pi^T P = \\pi^T"
+    ]
+  },
+  {
+    "schoolSlug": "nyu",
+    "courseCode": "FINC-UB 43",
+    "title": "Futures and Options — Put-Call Parity, Black-Scholes & Volatility Trading",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Forward Contracts, Cost of Carry & Convenience Yield",
+      "Option Payoff Bounds, Spreads, Straddles & Put-Call Parity",
+      "Binomial Replication Portfolios & Early Exercise of American Puts",
+      "Black-Scholes-Merton Pricing & Implied Volatility Skew",
+      "Delta-Gamma-Theta Neutrality & Portfolio Insurance"
+    ],
+    "coreFormulasHint": [
+      "d_1 = \\frac{\\ln(S_0 / K) + (r - q + \\sigma^2 / 2)T}{\\sigma \\sqrt{T}}",
+      "d_2 = d_1 - \\sigma \\sqrt{T}",
+      "C = S_0 e^{-qT} N(d_1) - K e^{-rT} N(d_2)",
+      "\\Theta + r S \\Delta + \\frac{1}{2} \\sigma^2 S^2 \\Gamma = r V"
+    ]
+  },
+  {
+    "schoolSlug": "nyu",
+    "courseCode": "STAT-UB 103",
+    "title": "Statistics for Business Control & Regression — Inference & Diagnostics",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Sampling Distributions, Confidence Intervals & Sample Size Planning",
+      "Two-Sample t-Tests, Paired Comparisons & ANOVA F-Tests",
+      "Multiple Linear Regression Estimation & Partial Slope Interpretation",
+      "Residual Diagnostics, Leverage, Cook's Distance & Collinearity",
+      "Interaction Terms, Log-Linear Elasticities & Prediction Intervals"
+    ],
+    "coreFormulasHint": [
+      "n = \\left(\\frac{z_{\\alpha/2} \\sigma}{E}\\right)^2",
+      "t = \\frac{\\hat{\\beta}_j - 0}{SE(\\hat{\\beta}_j)}",
+      "\\hat{y}_0 \\pm t_{\\alpha/2, n-k-1} s \\sqrt{1 + \\mathbf{x}_0^T (X^T X)^{-1} \\mathbf{x}_0}",
+      "s^2 = \\frac{SSE}{n - k - 1}"
+    ]
+  },
+  {
+    "schoolSlug": "ut-austin",
+    "courseCode": "ACC 312",
+    "title": "Fundamentals of Managerial Accounting — Cost Behavior, Budgeting & Variance",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Variable vs. Absorption Costing & Operating Income Reconciliation",
+      "High-Low & Regression Cost Estimation for Mixed Costs",
+      "Multi-Product CVP Break-Even & Sales Mix Contribution Margin",
+      "Master Budget Schedules: Cash Collections & Production Budgets",
+      "Flexible Budget Variances & Constrained Resource Optimization"
+    ],
+    "coreFormulasHint": [
+      "\\Delta \\text{Income} = (\\text{Units Produced} - \\text{Units Sold}) \\times \\text{Fixed MOH per Unit}",
+      "b = \\frac{Y_{\\text{high}} - Y_{\\text{low}}}{X_{\\text{high}} - X_{\\text{low}}}",
+      "\\text{CM per Constraint Unit} = \\frac{P - VC}{\\text{Constraint Hours per Unit}}",
+      "Q_{\\text{target}} = \\frac{FC + \\text{Target Profit} / (1 - t)}{\\text{WA CM per Unit}}"
+    ]
+  },
+  {
+    "schoolSlug": "ut-austin",
+    "courseCode": "SDS 321",
+    "title": "Introduction to Probability & Statistics — Queueing, Bayes & Inference",
+    "language": "en",
+    "examStylePreset": "balanced_mixed",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Discrete/Continuous Probability Models & Memoryless Exponential Property",
+      "Poisson Processes, Interarrival Times & Merging/Splitting Streams",
+      "Maximum Likelihood & Method of Moments Parameter Estimation",
+      "Hypothesis Testing Power Curves & Neyman-Pearson Intuition",
+      "Chi-Square Goodness-of-Fit & Contingency Table Independence"
+    ],
+    "coreFormulasHint": [
+      "P(X > s + t \\mid X > s) = P(X > t)",
+      "\\ell(\\theta) = \\sum_{i=1}^n \\ln f(x_i; \\theta)",
+      "\\text{Power} = 1 - \\beta = P(\\text{Reject } H_0 \\mid H_1 \\text{ true})",
+      "\\text{SE}(\\hat{p}_1 - \\hat{p}_2) = \\sqrt{\\frac{\\hat{p}_1(1-\\hat{p}_1)}{n_1} + \\frac{\\hat{p}_2(1-\\hat{p}_2)}{n_2}}"
+    ]
+  },
+  {
+    "schoolSlug": "ut-austin",
+    "courseCode": "OM 335",
+    "title": "Operations Management & Research — Queues, Newsvendor & LP Sensitivity",
+    "language": "en",
+    "examStylePreset": "calculation_heavy",
+    "isFeaturedSample": false,
+    "syllabusTopics": [
+      "Little's Law, Process Capacity, Utilization & Bottleneck Analysis",
+      "M/M/1 & M/M/c Queueing Metrics & Waiting Time Scaling",
+      "Single-Period Newsvendor Model & Critical Fractile Service Level",
+      "Linear Programming Formulation, Binding Constraints & Dual Values",
+      "Critical Path Method (CPM) & Project Crashing Tradeoffs"
+    ],
+    "coreFormulasHint": [
+      "L = \\lambda W",
+      "W_q = \\frac{\\rho}{\\mu (1 - \\rho)}",
+      "F(Q^*) = \\frac{C_u}{C_u + C_o}",
+      "\\sigma_T = \\sqrt{\\sum_{i \\in \\text{CP}} \\sigma_i^2}"
+    ]
+  }
+]
