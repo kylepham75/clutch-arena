@@ -588,6 +588,12 @@ export interface TranslationDict {
     readMore: string;
     viewerAria: string;
     sourceBlocksAria: string;
+    noteTab: string;
+    sourcesTab: string;
+    noNoteTitle: string;
+    noNoteDesc: string;
+    generateNoteBtn: string;
+    viewSourcesBtn: string;
   };
   share: {
     title: string;
@@ -1887,6 +1893,12 @@ export const translations: Record<Language, TranslationDict> = {
       readMore: "Read more",
       viewerAria: "Document viewer",
       sourceBlocksAria: "Source blocks",
+      noteTab: "Clutch Note",
+      sourcesTab: "Source Slides",
+      noNoteTitle: "No Clutch Note summarized yet",
+      noNoteDesc: "Upload lecture slides and generate a Survival Sheet to read your summarized Clutch Note side-by-side here.",
+      generateNoteBtn: "Generate Clutch Note",
+      viewSourcesBtn: "View source slides",
     },
     share: {
       title: "Share & Export Study Deck",
@@ -3190,6 +3202,12 @@ export const translations: Record<Language, TranslationDict> = {
       readMore: "Xem thêm",
       viewerAria: "Khung xem tài liệu",
       sourceBlocksAria: "Các đoạn trích nguồn",
+      noteTab: "Clutch Note",
+      sourcesTab: "Slide gốc",
+      noNoteTitle: "Chưa có ghi chú tóm tắt Clutch Note",
+      noNoteDesc: "Tải slide bài giảng và tạo Tờ Công Thức để xem bản tóm tắt Clutch Note song song tại đây.",
+      generateNoteBtn: "Tạo Clutch Note",
+      viewSourcesBtn: "Xem slide gốc",
     },
     share: {
       title: "Chia sẻ & Xuất bộ đề học tập",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, useRef } from "react";
+import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useDropzone, type FileRejection } from "react-dropzone";
 import {
   UploadCloud,
@@ -77,6 +77,10 @@ export interface SurvivalNightUploadProps {
   ) => void;
   onPlayPack: (pack: StudyPack) => void;
   onDocumentPreviewed: (doc: ParsedDocument) => void;
+  onNoteGenerated?: (
+    note: ClutchNote | PublishedHandout | null,
+    sources: SourceBlock[],
+  ) => void;
 }
 
 interface NightGenerationState {
@@ -142,6 +146,7 @@ export function SurvivalNightUpload({
   onPackGenerated,
   onPlayPack,
   onDocumentPreviewed,
+  onNoteGenerated,
 }: SurvivalNightUploadProps) {
   const { t, language } = useLanguage();
   const { user, session, openAuthModal } = useAuth();
@@ -183,6 +188,20 @@ export function SurvivalNightUpload({
     Partial<Record<NightIndex, AbortController>>
   >({});
   const pastExamFilesRef = useRef<File[]>([]);
+  const lastEmittedNoteRef = useRef<ClutchNote | PublishedHandout | null>(null);
+
+  useEffect(() => {
+    if (!onNoteGenerated) return;
+    const matchedNight = ([1, 2, 3] as NightIndex[]).find(
+      (idx) => nightStates[idx].note !== null,
+    );
+    const nextNote = matchedNight ? nightStates[matchedNight].note : null;
+    const nextSources = matchedNight ? nightStates[matchedNight].sources : [];
+    if (lastEmittedNoteRef.current !== nextNote) {
+      lastEmittedNoteRef.current = nextNote;
+      onNoteGenerated(nextNote, nextSources);
+    }
+  }, [nightStates, onNoteGenerated]);
   const pastExamAbortRef = useRef<AbortController | null>(null);
   const pastExamCacheRef = useRef<{
     files: File[];
@@ -893,6 +912,8 @@ export function SurvivalNightUpload({
           notesNeedsAuth: false,
           notesNeedsUpgrade: false,
         }));
+        lastEmittedNoteRef.current = data.note as ClutchNote;
+        onNoteGenerated?.(data.note as ClutchNote, resolvedSources);
       } catch (err: unknown) {
         if (err instanceof Error && err.name === "AbortError") {
           updateNightState(nightIndex, (prev) => ({
@@ -921,6 +942,7 @@ export function SurvivalNightUpload({
       examStylePreset,
       limits.canUseClutchNotes,
       mapSlideExtractionError,
+      onNoteGenerated,
       openAuthModal,
       refreshQuota,
       resolvePastExamSources,
@@ -1253,7 +1275,7 @@ export function SurvivalNightUpload({
       let extracted: ExtractedNightPayload | null = null;
       try {
         extracted = await extractNightBucketSlides(
-          optimizedFiles,
+          rawFiles,
           controller.signal,
         );
       } catch (err: unknown) {
@@ -1274,7 +1296,7 @@ export function SurvivalNightUpload({
       if (canAttemptNotes) {
         await runNotesForNight(
           nightIndex,
-          optimizedFiles,
+          rawFiles,
           token,
           controller.signal,
           extracted,
@@ -1341,7 +1363,7 @@ export function SurvivalNightUpload({
 
         try {
           extracted = await extractNightBucketSlides(
-            optimizedFiles,
+            rawFiles,
             controller.signal,
           );
         } catch (err: unknown) {
@@ -1891,19 +1913,23 @@ export function SurvivalNightUpload({
                     <NoteRenderer
                       note={state.note}
                       sources={state.sources}
-                      onNoteUpdated={(updated) =>
+                      onNoteUpdated={(updated) => {
                         updateNightState(index, (prev) => ({
                           ...prev,
                           note: updated,
-                        }))
-                      }
-                      onReset={() =>
+                        }));
+                        lastEmittedNoteRef.current = updated;
+                        onNoteGenerated?.(updated, state.sources);
+                      }}
+                      onReset={() => {
                         updateNightState(index, (prev) => ({
                           ...prev,
                           note: null,
                           sources: [],
-                        }))
-                      }
+                        }));
+                        lastEmittedNoteRef.current = null;
+                        onNoteGenerated?.(null, []);
+                      }}
                       canExportPdf={limits.canExportCheatSheet}
                       onUpgradeClick={() => setPricingOpen(true)}
                     />

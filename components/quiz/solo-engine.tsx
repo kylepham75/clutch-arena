@@ -101,7 +101,8 @@ import { PricingModal } from "@/components/pricing/pricing-modal";
 import { PaymentReturnBanner } from "@/components/pricing/payment-return-banner";
 import { FeedbackDialog } from "@/components/workspace/feedback-dialog";
 import type { FeedbackCategory } from "@/lib/schemas/telemetry";
-import type { ParsedDocument } from "@/lib/schemas/ingestion";
+import type { ParsedDocument, SourceBlock } from "@/lib/schemas/ingestion";
+import type { ClutchNote, PublishedHandout } from "@/lib/schemas/notes";
 import type { CoachFocus } from "@/lib/schemas/coach";
 import { findSourceBlockByCitation } from "@/lib/game/citation-matching";
 
@@ -124,6 +125,8 @@ export function SoloEngine({
   const [libraryItems, setLibraryItems] = useState<SavedStudyItem[]>([]);
   const [pack, setPack] = useState<StudyPack | null>(() => initialPack ?? null);
   const [document, setDocument] = useState<ParsedDocument | null>(() => initialDoc ?? null);
+  const [activeNote, setActiveNote] = useState<ClutchNote | PublishedHandout | null>(null);
+  const [activeNoteSources, setActiveNoteSources] = useState<SourceBlock[]>([]);
   const [showDocViewer, setShowDocViewer] = useState(false);
   const [highlightedSourceId, setHighlightedSourceId] = useState<string | null>(null);
   const [highlightedExcerpt, setHighlightedExcerpt] = useState<string | null>(null);
@@ -1415,6 +1418,15 @@ export function SoloEngine({
               {showDocViewer && (
                 <DocumentViewer
                   document={document}
+                  note={activeNote}
+                  noteSources={activeNoteSources}
+                  onNoteUpdated={(updated) => setActiveNote(updated)}
+                  onResetNote={() => {
+                    setActiveNote(null);
+                    setActiveNoteSources([]);
+                  }}
+                  canExportPdf={limits.canExportCheatSheet}
+                  onUpgradeClick={() => setPricingOpen(true)}
                   highlightedSourceId={highlightedSourceId}
                   highlightedExcerpt={highlightedExcerpt}
                   onSelectSource={(sourceId) => setHighlightedSourceId(sourceId)}
@@ -1489,6 +1501,10 @@ export function SoloEngine({
                               onPackGenerated={handlePackGenerated}
                               onPlayPack={handlePlayPack}
                               onDocumentPreviewed={handleDocumentPreviewed}
+                              onNoteGenerated={(note, sources) => {
+                                setActiveNote(note);
+                                setActiveNoteSources(sources);
+                              }}
                             />
                           </div>
 

@@ -13,11 +13,19 @@ import {
   ChevronUp,
 } from "lucide-react";
 import type { ParsedDocument, SourceBlock } from "@/lib/schemas/ingestion";
+import type { ClutchNote, PublishedHandout } from "@/lib/schemas/notes";
+import { NoteRenderer } from "@/components/notes/note-renderer";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/context";
 
 export function DocumentViewer({
   document,
+  note,
+  noteSources,
+  onNoteUpdated,
+  onResetNote,
+  canExportPdf,
+  onUpgradeClick,
   highlightedSourceId,
   highlightedExcerpt,
   onSelectSource,
@@ -28,6 +36,12 @@ export function DocumentViewer({
   rescanningPages,
 }: {
   document: ParsedDocument | null;
+  note?: ClutchNote | PublishedHandout | null;
+  noteSources?: SourceBlock[];
+  onNoteUpdated?: (updatedNote: ClutchNote | PublishedHandout) => void;
+  onResetNote?: () => void;
+  canExportPdf?: boolean;
+  onUpgradeClick?: () => void;
   highlightedSourceId?: string | null;
   highlightedExcerpt?: string | null;
   onSelectSource?: (sourceId: string) => void;
@@ -38,14 +52,26 @@ export function DocumentViewer({
   rescanningPages?: number[];
 }) {
   const { t } = useLanguage();
+  const [activeTab, setActiveTab] = useState<"note" | "sources">("note");
+  const prevNoteRef = useRef<ClutchNote | PublishedHandout | null | undefined>(note);
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const sourceRefs = useRef<Map<string, HTMLElement>>(new Map());
 
-  // Scroll active source block into view
+  useEffect(() => {
+    const hadNote = Boolean(prevNoteRef.current);
+    const hasNote = Boolean(note);
+    prevNoteRef.current = note;
+    if (!hadNote && hasNote) {
+      setActiveTab("note");
+    }
+  }, [note]);
+
+  // Auto-switch to source slides and scroll active source block into view when cited
   useEffect(() => {
     if (!highlightedSourceId) return;
+    setActiveTab("sources");
     const element = sourceRefs.current.get(highlightedSourceId);
     if (element) {
       element.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -73,10 +99,95 @@ export function DocumentViewer({
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const tabBar = (
+    <div
+      className="flex items-center gap-1 p-1 border-b border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/80 shrink-0"
+      role="tablist"
+      aria-label={t.docViewer.viewerAria}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "note"}
+        onClick={() => setActiveTab("note")}
+        className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+          activeTab === "note"
+            ? "bg-white dark:bg-stone-800 text-[#1c211a] dark:text-stone-100 shadow-xs border border-stone-200/80 dark:border-stone-700"
+            : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"
+        }`}
+      >
+        <Sparkles size={13} aria-hidden="true" />
+        <span>{t.docViewer.noteTab}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "sources"}
+        onClick={() => setActiveTab("sources")}
+        className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+          activeTab === "sources"
+            ? "bg-white dark:bg-stone-800 text-[#1c211a] dark:text-stone-100 shadow-xs border border-stone-200/80 dark:border-stone-700"
+            : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"
+        }`}
+      >
+        <FileText size={13} aria-hidden="true" />
+        <span>{t.docViewer.sourcesTab}</span>
+      </button>
+    </div>
+  );
+
+  if (activeTab === "note") {
+    return (
+      <aside className="doc-viewer flex flex-col" aria-label={t.docViewer.viewerAria}>
+        {tabBar}
+        {note ? (
+          <div className="flex-1 min-h-0 overflow-y-auto p-3">
+            <NoteRenderer
+              note={note}
+              sources={noteSources && noteSources.length > 0 ? noteSources : document?.sources ?? []}
+              onNoteUpdated={onNoteUpdated}
+              onReset={onResetNote ?? (() => {})}
+              canExportPdf={canExportPdf}
+              onUpgradeClick={onUpgradeClick}
+            />
+          </div>
+        ) : (
+          <div className="doc-empty-state flex-1">
+            <div className="doc-empty-icon">
+              <Sparkles size={32} />
+            </div>
+            <h3>{t.docViewer.noNoteTitle}</h3>
+            <p>{t.docViewer.noNoteDesc}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {onOpenUpload && (
+                <Button onClick={onOpenUpload} size="sm" className="cursor-pointer">
+                  <Sparkles size={14} />
+                  {t.docViewer.generateNoteBtn}
+                </Button>
+              )}
+              {document && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setActiveTab("sources")}
+                  className="cursor-pointer"
+                >
+                  <FileText size={14} />
+                  {t.docViewer.viewSourcesBtn}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </aside>
+    );
+  }
+
   if (!document) {
     return (
-      <aside className="doc-viewer doc-viewer-empty" aria-label={t.docViewer.viewerAria}>
-        <div className="doc-empty-state">
+      <aside className="doc-viewer doc-viewer-empty flex flex-col" aria-label={t.docViewer.viewerAria}>
+        {tabBar}
+        <div className="doc-empty-state flex-1">
           <div className="doc-empty-icon">
             <FileText size={36} />
           </div>
@@ -94,7 +205,8 @@ export function DocumentViewer({
   }
 
   return (
-    <aside className="doc-viewer" aria-label={`${t.docViewer.viewerAria}: ${document.fileName}`}>
+    <aside className="doc-viewer flex flex-col" aria-label={`${t.docViewer.viewerAria}: ${document.fileName}`}>
+      {tabBar}
       <header className="doc-header">
         <div className="doc-title-row">
           <div className="doc-badge-group">
